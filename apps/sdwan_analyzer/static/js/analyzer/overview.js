@@ -838,6 +838,8 @@
                 ['Interface',details.uid||details.member_uid||details.bond_interface],
                 ['Definition field',details.field],['Definition version',
                     details.to_version],['Derived from',details.derived_from],
+                ['Member weight changes',readable(details.changed_members)],
+                ['Weight meaning',details.weight_units],
                 ['Across collection gap',details.across_gap===true?'Yes':null]
             ];
             var wrap=h('span',{class:'ov-popover-wrap'});
@@ -852,7 +854,7 @@
         });
         if (!entries.length){
             body.appendChild(h('tr',{},[h('td',{colspan:'4',
-                text:'No recorded changes or events found in the selected window.'})]));
+                text:'No reported NCOS events or material observed changes in this history window.'})]));
         }
         table.appendChild(body);
         var windowInfo=j.window||{},partial=!!j.coverage_partial;
@@ -867,8 +869,12 @@
                 h('span',{class:'ov-muted',text:'Historical context only; this event is not counted as a change within the selected window.'})
             ]);
         }
-        var note='Journal combines stored observations, steering definition versions and the current cached NCOS event list. '+
-            'NCOS events retain reported times; state/configuration changes are detected between observations.';
+        var observed=number(j.recorded_observations);
+        var note=(observed===null?'History observation count unavailable. ':
+            'Scanned '+observed+' stored observations. ')+
+            'Journal combines retained observations, steering definition versions and the latest NCOS event cache. '+
+            'Reported events keep their original timestamps; state, weight and definition changes are detected between observations. '+
+            'Weight adjustments are control values, not traffic percentages.';
         if(partial)note+=' History scan was partial; newer records may not be included.';
         if(j.events_truncated)note+=' Showing the most recent 30 journal entries.';
         return h('div',{class:'ov-journal'},[
@@ -926,7 +932,7 @@
         if (bond) {
             var ref=bond.wbond_device || {};
             if (ref.state==='resolved' && ref.uid) {
-                add(ref.uid,bond.display_name || 'Bonded WAN','wbond','#1165d8');
+                add(ref.uid,bond.display_name || 'Bonded WAN','wbond','#168567');
             }
             // Runtime members only; never add overlays to physical/WBOND totals.
             validArray(bond.members).forEach(function (m) {
