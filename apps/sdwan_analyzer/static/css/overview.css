@@ -326,3 +326,17 @@
       display:flex;flex-direction:column;align-items:stretch;gap:1.1rem;}
   .ov-top-section .ov-member-list {width:100%;}
 }
+
+/* Persisted change journal: keep the panel useful beside the telemetry plot. */
+.ov-journal-controls {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;
+    font-size:.77rem;font-weight:600;}
+.ov-journal-controls label {white-space:nowrap;}
+.ov-journal-window {width:5rem;min-width:5rem;font-size:.77rem;padding:.35rem .45rem;}
+.ov-journal-list {max-height:24rem;overflow-y:auto;overflow-x:auto;}
+.ov-journal-table {width:100%;min-width:29rem;}
+.ov-journal-table th {position:sticky;top:0;z-index:1;background:var(--sa-surface,#fff);}
+.ov-journal-table td {vertical-align:middle;}
+.ov-journal-table th:nth-child(1) {width:22%;}
+.ov-journal-table th:nth-child(2) {width:14%;}
+.ov-journal-table th:nth-child(3) {width:23%;}
+.ov-journal .ov-muted {line-height:1.5;margin-top:.5rem;font-size:.74rem;}
