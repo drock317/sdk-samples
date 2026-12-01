@@ -351,3 +351,35 @@
 @media(max-width:1150px) {
     .ov-analysis-columns {grid-template-columns:minmax(0,1fr);}
 }
+
+/* v1.0.11: non-occluding throughput data inspector.
+ * Placed after the SVG in normal flow, so the final/rightmost point always
+ * stays visible regardless of pointer location or readout text length. */
+.ov-chart-host .ov-chart-inspector {
+    position:static;
+    display:flex;
+    flex-direction:row;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:.3rem 1rem;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    min-height:3.2rem;
+    margin:.5rem 0 .25rem;
+    padding:.55rem .7rem;
+    box-sizing:border-box;
+    background:var(--chip-surface,#f3f4f6);
+    border:1px solid var(--ov-border);
+    border-radius:.4rem;
+    box-shadow:none;
+    color:var(--text-primary);
+    pointer-events:none;
+    font-size:.81rem;
+    line-height:1.4;
+}
+.ov-chart-host .ov-chart-inspector strong {font-size:.83rem;}
+.ov-chart-host .ov-chart-inspector > span {max-width:100%;}
+@media(max-width:650px) {
+    .ov-chart-host .ov-chart-inspector {gap:.3rem .7rem;min-height:4.2rem;}
+}
