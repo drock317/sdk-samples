@@ -102,6 +102,31 @@ def test_journal_definition_changes():
           'definition journal retains values without claiming a user edit')
 
 
+def test_journal_keeps_latest_across_sources():
+    print('test_journal_keeps_latest_across_sources')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t+3600)
+    # Configuration transitions are returned newest-first; older details
+    # added afterward must not evict a more recent NCOS event.
+    sink.add(_obs(t+350, events=[
+        {'metric_ts': t+300, 'steering_rule': 'Latest event',
+         'reason': 'path change'}]))
+    transitions = []
+    for i in range(journal.MAX_JOURNAL_EVENTS + 15):
+        transitions.append({
+            'detected_ts': t+200-i,
+            'events': [{'rule_name': 'Rule {}'.format(i),
+                        'rule_key': 'rule-{}'.format(i),
+                        'change_type': 'rule_priority_changed',
+                        'from_version': i+1, 'to_version': i+2}]})
+    sink.merge_definition_changes({'transitions': transitions})
+    result = sink.result({'truncated': False})
+    check(result['entries'][0]['timestamp'] == t+300,
+          'latest event survives larger older configuration history')
+    check(result['events_truncated'],
+          'bounded journal reports retained-entry truncation')
+
+
 def test_journal_service_contract():
     print('test_journal_service_contract')
     t = 1796140000
@@ -138,4 +163,5 @@ def test_journal_service_contract():
 
 
 TESTS = [test_journal_history_and_dedupe, test_journal_partial_and_unknown,
+         test_journal_keeps_latest_across_sources,
          test_journal_definition_changes, test_journal_service_contract]
