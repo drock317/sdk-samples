@@ -758,42 +758,78 @@
     Overview.prototype._drawChart = function (from, to) {
         var self = this, series = this.series;
         U.clear(this.chartHost); U.clear(this.chartLegend);
+        // Keep the chosen history window for API reads, but zoom the plot when
+        // only a short span of that window has observations (e.g. after install).
+        // Never imply the missing part of a selected window contains samples.
+        var measured = [];
+        series.forEach(function (s) {
+            s.intervals.forEach(function (iv) {
+                if (number(iv.end) !== null && (number(iv.rx) !== null || number(iv.tx) !== null) &&
+                    iv.end >= from && iv.end <= to) { measured.push(iv); }
+            });
+        });
+        var plotFrom = from, plotTo = to, zoomed = false;
+        if (measured.length) {
+            var earliest = Math.min.apply(null, measured.map(function (iv) { return iv.start; }));
+            var latest = Math.max.apply(null, measured.map(function (iv) { return iv.end; }));
+            var recordedSpan = Math.max(1, latest - earliest), chosenSpan = to - from;
+            if (recordedSpan < chosenSpan * 0.4) {
+                var padding = Math.max(60, recordedSpan * 0.08);
+                plotFrom = Math.max(from, earliest - padding);
+                plotTo = Math.min(to, latest + padding);
+                // A very short collection still needs a legible horizontal scale.
+                if (plotTo - plotFrom < 300) {
+                    var center = (plotFrom + plotTo) / 2;
+                    plotFrom = Math.max(from, center - 150);
+                    plotTo = Math.min(to, plotFrom + 300);
+                    plotFrom = Math.max(from, plotTo - 300);
+                }
+                zoomed = true;
+            }
+        }
         var max = 0;
-        series.forEach(function (s) { s.intervals.forEach(function (iv) { if (number(iv.rx) !== null) { max = Math.max(max, iv.rx); } }); });
+        series.forEach(function (s) { s.intervals.forEach(function (iv) {
+            if (iv.end >= plotFrom && iv.end <= plotTo && number(iv.rx) !== null) {
+                max = Math.max(max, iv.rx);
+            }
+        }); });
         var axis = F.niceAxis(max, 4), unit = F.pickUnit(axis.max);
-        var W = 760, H = 240, L = 72, R = 14, T = 10, B = 34;
+        var W = 760, H = 280, L = 76, R = 22, T = 20, B = 48;
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-        svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Historical RX throughput by interface');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', 'Historical RX throughput by interface. Hover or focus the graph for interval measurements.');
         function node(tag, attrs, textValue) {
             var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
             Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
             if (textValue !== undefined) { e.textContent = textValue; }
             svg.appendChild(e); return e;
         }
-        function x(t) { return L + (t - from) / Math.max(1, to - from) * (W - L - R); }
+        function x(t) { return L + (t - plotFrom) / Math.max(1, plotTo - plotFrom) * (W - L - R); }
         function y(v) { return T + (1 - v / Math.max(1, axis.max)) * (H - T - B); }
         axis.ticks.forEach(function (v) {
             node('line', {x1:L, x2:W-R, y1:y(v), y2:y(v), stroke:'var(--sa-grid)', 'stroke-width':1});
-            node('text', {x:L-8, y:y(v)+4, 'text-anchor':'end', fill:'var(--text-primary)', 'font-size':11}, F.tick(v/unit.div));
+            node('text', {x:L-10, y:y(v)+5, 'text-anchor':'end', fill:'var(--text-primary)', 'font-size':15},
+                 F.tick(v/unit.div));
         });
-        node('text', {x:9, y:14, fill:'var(--text-primary)', 'font-size':11}, unit.name);
-        var ticks = F.timeTicks(from,to,6);
+        node('text', {x:9, y:17, fill:'var(--text-primary)', 'font-size':14}, unit.name);
+        var ticks = F.timeTicks(plotFrom,plotTo,6);
         ticks.ticks.forEach(function (t) {
-            node('text',{x:x(t), y:H-8, 'text-anchor':'middle', fill:'var(--text-primary)', 'font-size':11},
-                 F.timeTickLabel(t,ticks.step,to-from));
+            node('text',{x:x(t), y:H-13, 'text-anchor':'middle', fill:'var(--text-primary)', 'font-size':15},
+                 F.timeTickLabel(t,ticks.step,plotTo-plotFrom));
         });
         series.forEach(function (s, i) {
             var color = COLORS[i % COLORS.length], focused = s.uid === self.activeUid;
             S.runs(s.intervals,'rx').forEach(function (run) {
-                if (!run.length) { return; }
-                var d = run.map(function (p,j) { return (j ? 'L' : 'M') + x(p.t).toFixed(2) + ',' + y(p.v).toFixed(2); }).join(' ');
-                node('path', {d:d, fill:'none', stroke:color, 'stroke-width':focused?2.7:1.7,
-                    opacity:focused?1:0.25, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
-                // A single valid interval has no line segment; show a point rather than hiding it.
-                run.forEach(function (pt) {
-                    node('circle',{cx:x(pt.t),cy:y(pt.v),r:focused?3.1:2.2,fill:color,
-                        opacity:focused?1:0.55});
+                var shown = run.filter(function (p) { return p.t >= plotFrom && p.t <= plotTo; });
+                if (!shown.length) { return; }
+                var d = shown.map(function (p,j) { return (j ? 'L' : 'M') +
+                    x(p.t).toFixed(2) + ',' + y(p.v).toFixed(2); }).join(' ');
+                node('path', {d:d, fill:'none', stroke:color, 'stroke-width':focused?3.1:2.1,
+                    opacity:focused?1:0.4, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
+                shown.forEach(function (pt) {
+                    node('circle',{cx:x(pt.t),cy:y(pt.v),r:focused?3.6:2.5,fill:color,
+                        opacity:focused?1:0.65});
                 });
             });
             var box = h('input',{type:'radio', name:'ov-focused-interface', value:s.uid});
@@ -803,6 +839,78 @@
                 h('span', {text:s.label + (s.truncated?' (partial)':'')})]));
         });
         this.chartHost.appendChild(svg);
+        // A small coverage notice makes the difference between the requested
+        // history window and the recorded portion explicit.
+        if (zoomed) {
+            this.chartHost.appendChild(h('p', {class:'ov-history-coverage',
+                text:'Showing available recorded history (' + F.dateTime(plotFrom) +
+                    ' – ' + F.dateTime(plotTo) +
+                    '); zoomed within the selected ' +
+                    (Number(this.range)===3600?'1h':Number(this.range)===21600?'6h':
+                        Number(this.range)===86400?'24h':'7d') + ' window.'}));
+        }
+        var tooltip = h('div', {class:'ov-chart-tooltip', role:'status', hidden:true});
+        this.chartHost.appendChild(tooltip);
+        var marker = node('line',{x1:L,x2:L,y1:T,y2:H-B,class:'ov-chart-marker',visibility:'hidden'});
+        var focusPoint = node('circle',{cx:L,cy:T,r:6,class:'ov-chart-focus',visibility:'hidden'});
+        function hideHover() {
+            tooltip.hidden=true;
+            marker.setAttribute('visibility','hidden');
+            focusPoint.setAttribute('visibility','hidden');
+        }
+        function showHover(t,clientX) {
+            var active=series.filter(function (s) {return s.uid===self.activeUid;})[0];
+            var intervals=active ? active.intervals.filter(function (iv) {
+                return number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo;
+            }) : [];
+            if (!intervals.length) { hideHover(); return; }
+            var idx=S.nearest(intervals,t), iv=intervals[idx];
+            if (!iv || number(iv.end)===null) {hideHover();return;}
+            var xpos=x(iv.end), rx=iv.rx===null?'Unavailable ('+S.statusText(iv.rxStatus)+')':F.rate(iv.rx);
+            var tx=iv.tx===null?'Unavailable ('+S.statusText(iv.txStatus)+')':F.rate(iv.tx);
+            U.clear(tooltip);
+            tooltip.appendChild(h('strong',{text:active.label}));
+            tooltip.appendChild(h('span',{text:F.dateTime(iv.start)+' – '+F.timeOnly(iv.end)}));
+            tooltip.appendChild(h('span',{text:'Download (RX): '+rx}));
+            tooltip.appendChild(h('span',{text:'Upload (TX): '+tx}));
+            if (iv.rxStatus!=='ok' || iv.txStatus!=='ok') {
+                tooltip.appendChild(h('span',{text:'Validity: RX '+S.statusText(iv.rxStatus)+
+                    ', TX '+S.statusText(iv.txStatus)}));
+            }
+            tooltip.hidden=false;
+            marker.setAttribute('x1',xpos); marker.setAttribute('x2',xpos);
+            marker.setAttribute('visibility','visible');
+            if (iv.rx!==null) {
+                focusPoint.setAttribute('cx',xpos);focusPoint.setAttribute('cy',y(iv.rx));
+                focusPoint.setAttribute('visibility','visible');
+            } else {focusPoint.setAttribute('visibility','hidden');}
+            var hostBox=self.chartHost.getBoundingClientRect();
+            var svgBox=svg.getBoundingClientRect();
+            var pixelX=svgBox.left-hostBox.left+(xpos/W)*svgBox.width;
+            var tooltipWidth=tooltip.offsetWidth || 210;
+            tooltip.style.left=Math.max(4,Math.min(pixelX+12,hostBox.width-tooltipWidth-4))+'px';
+            tooltip.style.top=Math.max(4,(svgBox.top-hostBox.top)+12)+'px';
+        }
+        var overlay=node('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent',
+            class:'ov-chart-hit',tabindex:'0','aria-label':'Inspect historical throughput intervals'});
+        overlay.addEventListener('pointermove',function (e) {
+            var rect=svg.getBoundingClientRect(), t=plotFrom+
+                ((e.clientX-rect.left)/rect.width*W-L)/(W-L-R)*(plotTo-plotFrom);
+            showHover(Math.max(plotFrom,Math.min(plotTo,t)),e.clientX);
+        });
+        overlay.addEventListener('pointerleave',hideHover);
+        overlay.addEventListener('blur',hideHover);
+        overlay.addEventListener('focus',function(){showHover(plotTo);});
+        overlay.addEventListener('keydown',function(e){
+            if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+            e.preventDefault();
+            var active=series.filter(function(s){return s.uid===self.activeUid;})[0],ivs=active?active.intervals:[];
+            var usable=ivs.filter(function(iv){return iv.end>=plotFrom&&iv.end<=plotTo;});
+            if(!usable.length)return;
+            var current=self._hoverIndex||0;
+            current=Math.max(0,Math.min(usable.length-1,current+(e.key==='ArrowRight'?1:-1)));
+            self._hoverIndex=current;showHover(usable[current].end);
+        });
         if (series.every(function (s) { return !S.hasAnyValue(s.intervals); })) {
             var intervalCount = series.reduce(function (n,s) { return n+s.intervals.length; },0);
             var fetched = series.reduce(function (n,s) { return n+(s.fetched || 0); },0);
