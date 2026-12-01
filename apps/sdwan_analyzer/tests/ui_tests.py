@@ -306,6 +306,24 @@ def test_ui_chart_logic_in_browser():
           'browser checks ran ({} checks)'.format(len(lines)))
 
 
+def test_overview_layout_in_browser():
+    """Synthetic DOM test: full-width topology, SWANS filtering, tile-only
+    visibility and WBOND/member chart focus and zoom. No router I/O."""
+    print('test_overview_layout_in_browser')
+    if _chrome() is None:
+        print('  SKIP: no Chrome/Edge installed for Overview browser checks')
+        return
+    out, err = _run_chrome(['--virtual-time-budget=3000', '--dump-dom',
+        'file://' + os.path.join(_HERE, 'ui', 'overview_layout_checks.html')])
+    lines = [l for l in out.split('\\n') if l.startswith(('PASS: ', 'FAIL: '))]
+    for line in lines:
+        check(line.startswith('PASS'), line[6:])
+    check(len(lines) >= 12 and 'DONE' in out and
+          not any(line.startswith('FAIL') for line in lines),
+          'Overview browser layout checks completed ({} checks)'.format(len(lines)))
+    check('Uncaught' not in err, 'Overview browser emitted no uncaught exceptions')
+
+
 class _UiService(object):
     """Real analytics over a seeded store; /api/wan from a fixed interface list."""
 
@@ -414,6 +432,7 @@ def serve_for_manual_look():
 
 
 TESTS = [
+    test_overview_layout_in_browser,
     test_overview_chart_host_attached,
     test_ui_static_serving_is_confined,
     test_ui_api_integration_and_gaps,
