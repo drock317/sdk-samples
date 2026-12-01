@@ -260,3 +260,69 @@
 .ov-chart-focus {fill:var(--sa-surface,#fff);stroke:var(--ov-blue,#1677e8);stroke-width:2.3;pointer-events:none;}
 .ov-chart-hit {cursor:crosshair;outline:none;}
 .ov-chart-hit:focus-visible {stroke:var(--ov-blue,#1677e8);stroke-width:2;}
+
+/* v1.0.9 Overview layout review: KPI row preserved; topology is independent
+ * of steering and bond card heights. Supports variable runtime member counts. */
+.ov-top-section {min-width:0;}
+.ov-top-section > .ov-panel {overflow:visible;}
+.ov-top-section .ov-panel-body {padding:.65rem 1rem .85rem;}
+.ov-top-section .ov-topology {min-height:0;max-width:100%;margin:.25rem auto .7rem;
+    grid-template-columns:minmax(9rem,.85fr) minmax(9rem,.85fr) minmax(15rem,1.65fr);
+    column-gap:clamp(1.25rem,3.8vw,4rem);padding:.25rem .15rem;align-items:center;}
+.ov-top-section .ov-topology-no-bond {grid-template-columns:minmax(9rem,.9fr) minmax(15rem,2fr);}
+.ov-top-section .ov-member-list {flex:none;gap:.45rem;}
+.ov-top-section .ov-member-list .ov-member {min-height:3.2rem;}
+.ov-topology-status {border-top:1px solid var(--ov-border);padding-top:.8rem;margin-top:.6rem;}
+.ov-subheading {font-size:.94rem;font-weight:700;margin:0 0 .6rem;color:var(--text-primary);}
+.ov-topology-status .ov-table-wrap {overflow-x:auto;}
+.ov-topology-status .ov-muted {margin:.5rem 0 0;}
+.ov-row-main {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+.ov-bottom {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+.ov-top-section .ov-node {max-width:100%;}
+.ov-physical-tile {position:relative;z-index:3;padding-right:2.4rem;}
+.ov-wan-picker {position:absolute;top:.75rem;right:.7rem;z-index:25;}
+.ov-wan-picker-trigger {display:grid;place-items:center;list-style:none;cursor:pointer;
+    width:1.75rem;height:1.75rem;border-radius:50%;border:1px solid var(--ov-border);
+    color:var(--ov-blue);background:var(--sa-surface);}
+.ov-wan-picker-trigger::-webkit-details-marker {display:none;}
+.ov-wan-picker-trigger::marker {content:'';}
+.ov-wan-picker-trigger:hover,.ov-wan-picker-trigger:focus-visible {
+    background:var(--chip-surface);outline:2px solid var(--ov-blue);outline-offset:2px;}
+.ov-wan-picker-menu {position:absolute;right:0;top:calc(100% + .55rem);width:min(330px,80vw);
+    max-width:80vw;padding:.75rem;border:1px solid var(--ov-border);border-radius:.65rem;
+    box-shadow:0 7px 24px rgba(0,0,0,.16);background:var(--sa-surface);color:var(--text-primary);
+    font-size:.81rem;line-height:1.4;}
+.ov-wan-picker-menu strong {display:block;margin-bottom:.35rem;}
+.ov-wan-picker-menu .ov-muted {margin:0 0 .6rem;}
+.ov-wan-picker-item {display:flex;align-items:center;gap:.55rem;padding:.38rem .2rem;
+    cursor:pointer;overflow-wrap:anywhere;border-top:1px solid var(--ov-border);}
+.ov-wan-picker-item input {flex:none;accent-color:var(--ov-blue);}
+.ov-series-toggle {display:inline-flex;align-items:center;gap:.45rem;max-width:100%;
+    border:1px solid transparent;border-radius:.4rem;padding:.25rem .5rem;
+    background:transparent;color:var(--text-primary);cursor:pointer;
+    font:inherit;font-size:.8rem;text-align:left;overflow-wrap:anywhere;}
+.ov-series-toggle:hover,.ov-series-toggle:focus-visible {border-color:var(--ov-blue);outline:none;}
+.ov-series-focused {background:color-mix(in srgb,var(--ov-blue) 9%,var(--sa-surface));
+    border-color:color-mix(in srgb,var(--ov-blue) 30%,var(--ov-border));font-weight:650;}
+.ov-legend {gap:.3rem .5rem;}
+.ov-history-controls {gap:.35rem;flex-wrap:wrap;}
+.ov-zoom-btn,.ov-zoom-reset {border:1px solid var(--ov-border);background:var(--sa-surface);
+    color:var(--text-primary);border-radius:.35rem;height:1.9rem;min-width:1.9rem;
+    cursor:pointer;font-weight:700;font-size:.91rem;}
+.ov-zoom-reset {font-size:.73rem;padding:0 .45rem;}
+.ov-zoom-btn:hover:not(:disabled),.ov-zoom-reset:hover:not(:disabled) {border-color:var(--ov-blue);}
+.ov-zoom-btn:disabled,.ov-zoom-reset:disabled {opacity:.4;cursor:default;}
+.ov-chart-host {width:100%;}
+@media(max-width:1150px) {
+  .ov-row-main,.ov-bottom {grid-template-columns:1fr;}
+}
+@media(max-width:800px) {
+  .ov-top-section .ov-topology {grid-template-columns:minmax(7rem,.9fr) minmax(7rem,.9fr) minmax(12rem,1.8fr);
+      column-gap:1rem;}
+  .ov-top-section .ov-panel-body {padding:.65rem .7rem;}
+}
+@media(max-width:650px) {
+  .ov-top-section .ov-topology,.ov-top-section .ov-topology-no-bond {
+      display:flex;flex-direction:column;align-items:stretch;gap:1.1rem;}
+  .ov-top-section .ov-member-list {width:100%;}
+}
