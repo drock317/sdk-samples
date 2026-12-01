@@ -46,6 +46,17 @@
         instance.wbondConfig=null;instance.dayMeta={observations_today:3,count_complete:true};
         instance._build();instance._render();
         check(instance.stats.children.length===5,'all five KPI tiles preserved');
+        var wanTile=instance.stats.firstChild,gear=wanTile.querySelector(
+            '.ov-wan-picker-trigger'),picker=wanTile.querySelector('details');
+        check(!!gear.querySelector('.fa-cog'),'Physical WAN settings uses gear icon');
+        wanTile.querySelector('.ov-stat-label').click();
+        check(!picker.open,'clicking KPI tile label does not open settings');
+        wanTile.querySelector('.ov-stat-value').click();
+        check(!picker.open,'clicking KPI tile count does not open settings');
+        gear.click();
+        check(picker.open,'only the gear trigger opens settings');
+        gear.click();
+        check(!picker.open,'gear trigger also closes settings');
         check(instance.eventsHost.textContent.indexOf('Loading recorded changes')>=0,
             'journal communicates pending historical response instead of stale snapshot events');
         instance.journal={
