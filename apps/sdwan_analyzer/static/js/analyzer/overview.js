@@ -187,18 +187,17 @@
     Overview.prototype._build = function () {
         var self = this;
         this.context = h('div', {class: 'ov-toolbar-left'});
-        this.rangeLabel = h('div', {class: 'ov-range-window', 'aria-live': 'polite'});
-        this.chartRange = h('select', {class: 'form-select', 'aria-label': 'Throughput time range'});
+        this.chartRange = h('select', {class: 'form-select', id:'ov-chart-time-range',
+            'aria-label': 'Interface throughput history time range'});
         RANGES.forEach(function (r) { self.chartRange.appendChild(h('option', {value: r.v, text: r.label})); });
         this.chartRange.value = this.range;
-        this.chartRange.addEventListener('change', function () { self.range = self.chartRange.value; self._updateTimeWindow(); self._renderEvents(); self.loadChart(); });
+        this.chartRange.addEventListener('change', function () {
+            self.range = self.chartRange.value;
+            self.loadChart();
+        });
         this.refresh = U.button('Refresh', function () { self.reload(); });
         this.toolbar = h('div', {class: 'ov-toolbar'}, [this.context,
-            h('div', {class: 'ov-toolbar-controls'}, [
-                h('div', {class: 'ov-toolbar-right'}, [
-                    h('label', {class: 'ov-range-label', text: 'Time range', for: 'ov-time-range'}),
-                    this.chartRange, this.refresh]), this.rangeLabel])]);
-        this.chartRange.id = 'ov-time-range';
+            h('div', {class: 'ov-toolbar-right'}, [this.refresh])]);
         this.stats = h('div', {class: 'ov-summary'});
         this.main = h('div', {class: 'ov-row-main'});
         this.bottom = h('div', {class: 'ov-bottom'});
@@ -225,7 +224,7 @@
             self.wbondConfig = r[4].data;
             var key = storageKey(self.snapshot);
             if (self.hiddenKey !== key) { self.hiddenKey = key; self.hiddenUids = safeHidden(key); }
-            self._render(); self._updateTimeWindow(); self.loadChart();
+            self._render(); self.loadChart();
         }).catch(function (err) {
             if (token !== self.token) { return; }
             self.status.hidden = false;
@@ -277,13 +276,6 @@
         if (!this.snapshot || !this.eventsHost) { return; }
         U.clear(this.eventsHost);
         this.eventsHost.appendChild(this._eventsTable(this.snapshot));
-    };
-    Overview.prototype._updateTimeWindow = function () {
-        var end = number(this.snapshot && this.snapshot.timestamp);
-        if (end === null || end <= 0) { this.rangeLabel.textContent = 'Time window unavailable'; return; }
-        var start = end - Number(this.range);
-        this.rangeLabel.textContent = 'Selected window: ' + clock12(start, true) + ' – ' +
-            clock12(end, true) + ' (' + F.timeZoneName() + ')';
     };
     Overview.prototype._topology = function (topo, phys, bonds) {
         var self = this;
@@ -660,9 +652,8 @@
         return panel('Recent Changes & Events',this.eventsHost);
     };
     Overview.prototype._eventsTable = function (snap) {
-        var end = number(snap.timestamp), start = end - Number(this.range);
         var events = validArray((snap.traffic_steering || {}).events).filter(function (e) {
-            return number(e.epoch) !== null && end !== null && e.epoch >= start && e.epoch <= end;
+            return number(e.epoch) !== null;
         }).sort(function (a,b) {return b.epoch - a.epoch;});
         var table = h('table',{class:'ov-table'}), header = h('tr');
         ['Time','Rule','Observed change'].forEach(function (v) {header.appendChild(h('th',{text:v}));});
@@ -690,18 +681,21 @@
             }
             body.appendChild(row);
         });
-        if (!events.length) {body.appendChild(h('tr',{},[h('td',{colspan:'3',text:'No timestamped steering events in the selected window (latest event cache only).'})]));}
+        if (!events.length) {body.appendChild(h('tr',{},[h('td',{colspan:'3',text:'No timestamped steering events in the latest router event cache.'})]));}
         table.appendChild(body);
         return h('div',{class:'ov-table-wrap'},[table,
-            h('p',{class:'ov-muted',text:'Events are filtered to the selected time window; the router may retain only a limited recent-event cache.'})]);
+            h('p',{class:'ov-muted',text:'Latest timestamped events reported by NCOS; the router may retain only a limited recent-event cache.'})]);
     };
     Overview.prototype._throughputPanel = function () {
-        var self = this;
         this.chartHost = h('div', {class: 'ov-chart-host', 'aria-live': 'polite'});
         this.chartLegend = h('div', {class: 'ov-legend'});
+        var controls = h('div',{class:'ov-history-controls'},[
+            h('label',{for:'ov-chart-time-range',text:'History window'}),
+            this.chartRange
+        ]);
         var content = h('div', [h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend]),
-            h('p', {class: 'ov-chart-foot', text: 'RX throughput by interface (bps). Focus a line using its checkbox. Different layers of traffic are not additive.'})]);
-        return panel('Key Telemetry — Interface Throughput', content);
+            h('p', {class: 'ov-chart-foot', text: 'Historical RX throughput from stored counter intervals. Focus a line by selecting its interface; different traffic layers are not additive.'})]);
+        return panel('Key Telemetry — Interface Throughput', content, controls);
     };
     Overview.prototype._chartInterfaces = function () {
         var topo = this.topology || {}, all = [], seen = {};
