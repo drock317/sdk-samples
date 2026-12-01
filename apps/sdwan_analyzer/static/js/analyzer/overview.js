@@ -179,7 +179,7 @@
     function Overview(mount) {
         this.mount = mount; this.token = 0; this.chartToken = 0;
         this.snapshot = null; this.topology = null; this.wbond = null; this.wbondConfig = null; this.dayMeta = null;
-        this.range = '86400'; this.activeUid = null; this.series = [];
+        this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1;
         this.hiddenKey = null; this.hiddenUids = [];
         this._topologyObserver = null;
         this._build(); this.reload();
@@ -199,11 +199,12 @@
         this.toolbar = h('div', {class: 'ov-toolbar'}, [this.context,
             h('div', {class: 'ov-toolbar-right'}, [this.refresh])]);
         this.stats = h('div', {class: 'ov-summary'});
+        this.topSection = h('div', {class: 'ov-top-section'});
         this.main = h('div', {class: 'ov-row-main'});
         this.bottom = h('div', {class: 'ov-bottom'});
         this.status = h('p', {class: 'ov-error', 'aria-live': 'polite', hidden: true});
         this.mount.classList.add('sa-overview');
-        child(this.mount, [this.toolbar, this.status, this.stats, this.main, this.bottom]);
+        child(this.mount, [this.toolbar, this.status, this.stats, this.topSection, this.main, this.bottom]);
     };
     Overview.prototype.reload = function () {
         var self = this, token = ++this.token;
@@ -229,11 +230,13 @@
             if (token !== self.token) { return; }
             self.status.hidden = false;
             self.status.textContent = 'Overview unavailable: ' + A.describe(err);
-            U.clear(self.stats); U.clear(self.main); U.clear(self.bottom);
+            U.clear(self.stats); U.clear(self.topSection); U.clear(self.main); U.clear(self.bottom);
             self.main.appendChild(U.statePanel('error', 'Could not load the overview',
                 A.describe(err), U.button('Retry', function () { self.reload(); })));
         }).then(function () { if (token === self.token) { self.refresh.disabled = false; } });
     };
+    // The tile preference is deliberately separate from topology, SWANS and
+    // throughput. A hidden entry must never make an active link disappear.
     Overview.prototype._visiblePhysical = function () {
         var hidden = this.hiddenUids || [];
         return validArray((this.topology || {}).physical).filter(function (p) {
@@ -245,32 +248,78 @@
         this.hiddenUids = this.hiddenUids.filter(function (x) { return x !== uid; });
         if (!visible) { this.hiddenUids.push(uid); }
         try { localStorage.setItem(this.hiddenKey, JSON.stringify(this.hiddenUids)); } catch (_) {}
-        this._render(); this.loadChart();
+        // Replace the KPI only; preserve the menu's open state and leave the
+        // topology, path status and historical chart untouched.
+        var oldTile = this.stats.firstChild, open = !!(oldTile &&
+            oldTile.querySelector('details[open]'));
+        if (oldTile) { this.stats.replaceChild(this._physicalTile(open), oldTile); }
+    };
+    Overview.prototype._physicalTile = function (keepOpen) {
+        var self = this, all = validArray((this.topology || {}).physical),
+            visible = this._visiblePhysical();
+        var connected = visible.filter(function(p) {
+            return maybeStatus(p.observed) === 'connected';
+        }).length;
+        var counts = [coloredCount(connected,'connected','good')];
+        if (all.length - visible.length) {
+            counts.push(document.createTextNode(' · ' +
+                (all.length - visible.length) + ' hidden'));
+        }
+        var tile = stat('Physical WANs', visible.length, counts, 'broadcast-tower');
+        tile.classList.add('ov-physical-tile');
+        var details = h('details',{class:'ov-wan-picker'});
+        if (keepOpen) {details.open=true;}
+        var summary = h('summary',{class:'ov-wan-picker-trigger',
+            title:'Select WANs included in the Physical WAN tile',
+            'aria-label':'Manage Physical WAN tile count'},[
+                h('i',{class:'fas fa-sliders-h','aria-hidden':'true'})
+            ]);
+        var menu = h('div',{class:'ov-wan-picker-menu'},[
+            h('strong',{text:'Physical WAN tile'}),
+            h('p',{class:'ov-muted',text:
+                'Choose interfaces counted in this tile. Topology, SWANS and throughput stay unchanged.'})
+        ]);
+        all.forEach(function(p){
+            var checkbox=h('input',{type:'checkbox','aria-label':
+                'Include '+txt(p.display_name,p.uid)+' in the Physical WAN tile'});
+            checkbox.checked=self.hiddenUids.indexOf(p.uid)===-1;
+            checkbox.addEventListener('change',function(){
+                self._setWanVisible(p.uid,checkbox.checked);
+            });
+            menu.appendChild(h('label',{class:'ov-wan-picker-item'},[
+                checkbox,h('span',{text:txt(p.display_name,p.uid)})]));
+        });
+        if (!all.length) {
+            menu.appendChild(h('p',{class:'ov-muted',text:'No physical WANs reported.'}));
+        }
+        details.appendChild(summary);details.appendChild(menu);tile.appendChild(details);
+        return tile;
     };
     Overview.prototype._render = function () {
-        var snap = this.snapshot, topo = this.topology, phys = this._visiblePhysical();
+        var snap = this.snapshot, topo = this.topology,
+            phys = validArray(topo.physical);
         var overlays = validArray(topo.overlays), bonds = validArray(topo.bonds);
         var rules = validArray((snap.traffic_steering || {}).logical_rules);
-        var connected = phys.filter(function (p) { return maybeStatus(p.observed) === 'connected'; }).length;
-        var inactive = phys.filter(function (p) { return (p.observed || {}).operational_state === 'inactive'; }).length;
         document.querySelectorAll('.ov-popover.ov-portal').forEach(function (p) { p.remove(); });
-        U.clear(this.context); U.clear(this.stats); U.clear(this.main); U.clear(this.bottom);
-        // The Overview represents all eligible SD-WAN paths, not one primary WAN.
+        U.clear(this.context); U.clear(this.stats); U.clear(this.topSection);
+        U.clear(this.main); U.clear(this.bottom);
         child(this.context, [h('strong', {class: 'ov-context ov-router-name',
             text: txt((snap.system_summary || {}).router_name, 'Router name unavailable')})]);
-        var counts = [coloredCount(connected, 'connected', 'good')];
-        if (inactive) { counts.push(document.createTextNode(' · '), coloredCount(inactive, 'inactive', 'warn')); }
-        if (this.hiddenUids.length) { counts.push(document.createTextNode(' · ' + this.hiddenUids.length + ' hidden')); }
         child(this.stats, [
-            stat('Physical WANs', phys.length, counts, 'broadcast-tower'),
+            this._physicalTile(false),
             stat('SD-WAN overlays', overlays.length, '', 'layer-group'),
             stat('WBOND interfaces', bonds.length, '', 'link'),
             stat('Logical steering rules', rules.length, 'Latest collected snapshot', 'project-diagram'),
             stat('Last observed', clock12(snap.timestamp, true), countText(this.dayMeta), 'clock')
         ]);
-        var side = h('div', {class: 'ov-side'}, [this._steering(rules, validArray(snap.traffic_classes)), this._bond(bonds)]);
-        child(this.main, [this._topology(topo, phys, bonds), side]);
-        child(this.bottom, [this._paths(phys, overlays, snap.swans), this._events(snap), this._throughputPanel()]);
+        // Independent rows: network relationships size themselves to the
+        // number of runtime members, not the height of unrelated widgets.
+        child(this.topSection, [this._topology(topo, phys, bonds)]);
+        child(this.main, [
+            this._steering(rules, validArray(snap.traffic_classes)),
+            this._bond(bonds)
+        ]);
+        child(this.bottom, [this._throughputPanel(), this._events(snap)]);
     };
     Overview.prototype._renderEvents = function () {
         if (!this.snapshot || !this.eventsHost) { return; }
