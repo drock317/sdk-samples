@@ -240,6 +240,32 @@ def test_ui_api_integration_and_gaps():
             srv.close()
 
 
+# --- Overview regression: chart nodes must be attached --------------------------
+
+def test_overview_chart_host_attached():
+    """Guard against h(tag, [children]) silently treating children as attrs.
+
+    The shared UI helper accepts h(tag, attrs, children). A two-argument
+    array call creates numeric HTML attributes and drops all child nodes,
+    leaving throughput SVGs attached to an offscreen element.
+    """
+    print('test_overview_chart_host_attached')
+    path = os.path.join(_APP_DIR, 'static', 'js', 'analyzer', 'overview.js')
+    with open(path, 'r', encoding='utf-8') as fh:
+        source = fh.read()
+    start = source.index('Overview.prototype._throughputPanel = function')
+    end = source.index('Overview.prototype._chartInterfaces =', start)
+    panel_source = source[start:end]
+    check("h('div', {class: 'ov-chart-content'}, [" in panel_source,
+          'Overview throughput wrapper passes attrs and a children array separately')
+    check("h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend])"
+          in panel_source,
+          'throughput chart host and legend are children of visible layout')
+    check("return panel('Key Telemetry — Interface Throughput', content, controls)"
+          in panel_source,
+          'rendered Overview throughput panel receives populated content')
+
+
 # --- headless Chrome ---------------------------------------------------------
 
 def _chrome():
@@ -388,6 +414,7 @@ def serve_for_manual_look():
 
 
 TESTS = [
+    test_overview_chart_host_attached,
     test_ui_static_serving_is_confined,
     test_ui_api_integration_and_gaps,
     test_ui_chart_logic_in_browser,
