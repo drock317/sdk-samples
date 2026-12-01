@@ -741,7 +741,10 @@
         // Bounded per-interface reads. A failure on a single path does not erase the rest.
         Promise.all(choices.map(function (i) {
             return A.fetchRates(i.uid, from).then(function (r) {
-                return {uid: i.uid, label: i.label, intervals: S.buildIntervals(r.rates).intervals, truncated: r.truncated};
+                var parsed = S.buildIntervals(r.rates);
+                return {uid:i.uid,label:i.label,intervals:parsed.intervals,
+                    fetched:r.rates.length,unplaced:parsed.unplaced,
+                    truncated:r.truncated,skippedLines:r.skippedLines};
             }).catch(function (err) { return {uid: i.uid, label: i.label, intervals: [], error: A.describe(err)}; });
         })).then(function (results) {
             if (token !== self.chartToken) { return; }
@@ -802,11 +805,28 @@
         this.chartHost.appendChild(svg);
         if (series.every(function (s) { return !S.hasAnyValue(s.intervals); })) {
             var intervalCount = series.reduce(function (n,s) { return n+s.intervals.length; },0);
-            var explanation = intervalCount ? 'History returned '+intervalCount+
-                ' interval(s), but none contains a valid RX or TX rate. Check counter validity and interval statuses.' :
-                'No throughput intervals returned for these interfaces in the selected window.';
+            var fetched = series.reduce(function (n,s) { return n+(s.fetched || 0); },0);
+            var unplaced = series.reduce(function (n,s) { return n+(s.unplaced || 0); },0);
+            var explanation = !intervalCount ?
+                'No stored throughput intervals for these interfaces in this history window.' :
+                'Received '+fetched+' rates; '+intervalCount+' timestamped, '+unplaced+
+                ' without usable timestamps. None contains a valid RX or TX measurement.';
             this.chartHost.appendChild(h('p',{class:'ov-muted',text:explanation}));
-            this.chartHost.appendChild(h('p',{class:'ov-muted',text:'No valid RX intervals were reported in the selected time window.'}));
+            var problems = {};
+            series.forEach(function (s) {
+                s.intervals.forEach(function (iv) {
+                    if (iv.rx !== null || iv.tx !== null) {return;}
+                    var why=iv.rxStatus===iv.txStatus ? iv.rxStatus : iv.rxStatus+' / '+iv.txStatus;
+                    problems[why]=(problems[why]||0)+1;
+                });
+            });
+            var reasonText = Object.keys(problems).sort(function (a,b) {return problems[b]-problems[a];})
+                .slice(0,3).map(function (k) {return k+': '+problems[k];}).join(' · ');
+            if (reasonText) {this.chartHost.appendChild(h('p',{class:'ov-muted',text:'Rate validity: '+reasonText}));}
+            if (!fetched && !series.some(function (s) {return s.error;})) {
+                this.chartHost.appendChild(h('p',{class:'ov-muted',text:
+                    'Throughput needs at least two saved interface counter observations in this window.'}));
+            }
         }
         var failed = series.filter(function (s) { return s.error; });
         if (failed.length) { this.chartHost.appendChild(h('p',{class:'ov-muted',text:failed.length+' interface history request(s) failed. Others remain visible.'})); }
