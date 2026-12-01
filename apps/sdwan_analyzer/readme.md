@@ -1061,7 +1061,7 @@ counter delta/rate library (v0.5.0, library only).
 - The production UI and the template design system (`static/`), pending the
   approved design artboards.
 
-## Recent Changes & Events journal (pending v1.0.10 validation build)
+## Recent Changes & Events journal (v1.0.11 validation build)
 
 The Overview journal now reads `GET /api/analytics/journal?hours=24&limit=30`.
 Allowed `hours`: 1, 6 or 24; `limit`: 1–30. This is a bounded,
@@ -1101,3 +1101,11 @@ cache display is no longer its data source. Absence of journal entries means
 no supported recorded changes were found in the scanned window, not that the
 router experienced no change of any kind.
 
+
+### v1.0.11 Overview validation
+
+- Independent layout columns: Steering Rules directly above **Interface Throughput**; WBOND Snapshot directly above journal.
+- Hover readout below graph; points stay visible. WBOND line has a distinct green color; WANs keep carrier colors.
+- Journal merges latest cached NCOS steering events and stored events by native time, displays older out-of-window events only as context, and records material (>=15 control-weight units) observed WBOND weight shifts without pretending they are NCOS events or traffic percentages.
+- Reports scanned observations and empty-history coverage. Collector cadence and NCOS configuration remain unchanged.
+- NCM requires a new package version for an upload. Version 1.0.11 replaces the deployed 1.0.10.
