@@ -179,7 +179,7 @@
     function Overview(mount) {
         this.mount = mount; this.token = 0; this.chartToken = 0;
         this.snapshot = null; this.topology = null; this.wbond = null; this.wbondConfig = null; this.dayMeta = null;
-        this.journal = null; this.journalError = null; this.journalHours = 24;
+        this.journal = null; this.journalError = null; this.journalHours = 6;
         this.journalToken = 0;
         this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1;
         this.hiddenKey = null; this.hiddenUids = [];
@@ -219,9 +219,7 @@
             A.getJson('api/snapshot'), A.getJson('api/analytics/topology'),
             A.getJson('api/analytics/wbond'),
             A.getJson('api/analytics/overview_meta').catch(function () { return {data: null}; }),
-            A.getJson('api/analytics/wbond_config').catch(function () { return {data: null}; }),
-            A.getJson('api/analytics/journal?hours='+this.journalHours+'&limit=30')
-                .catch(function (err) {return {data:null,error:A.describe(err)};})
+            A.getJson('api/analytics/wbond_config').catch(function () { return {data: null}; })
         ]).then(function (r) {
             if (token !== self.token) { return; }
             self.snapshot = r[0].data || {};
@@ -229,10 +227,10 @@
             self.wbond = r[2].data || {};
             self.dayMeta = r[3].data;
             self.wbondConfig = r[4].data;
-            self.journal = r[5].data; self.journalError = r[5].error || null;
+            self.journal = null; self.journalError = null;
             var key = storageKey(self.snapshot);
             if (self.hiddenKey !== key) { self.hiddenKey = key; self.hiddenUids = safeHidden(key); }
-            self._render(); self.loadChart();
+            self._render(); self.loadChart(); self._loadJournal();
         }).catch(function (err) {
             if (token !== self.token) { return; }
             self.status.hidden = false;
@@ -279,7 +277,7 @@
         var summary = h('summary',{class:'ov-wan-picker-trigger',
             title:'Select WANs included in the Physical WAN tile',
             'aria-label':'Manage Physical WAN tile count'},[
-                h('i',{class:'fas fa-sliders-h','aria-hidden':'true'})
+                h('i',{class:'fas fa-cog','aria-hidden':'true'})
             ]);
         var menu = h('div',{class:'ov-wan-picker-menu'},[
             h('strong',{text:'Physical WAN tile'}),
@@ -300,11 +298,8 @@
             menu.appendChild(h('p',{class:'ov-muted',text:'No physical WANs reported.'}));
         }
         details.appendChild(summary);details.appendChild(menu);tile.appendChild(details);
-        // The whole KPI card can open the picker with a pointer click, while
-        // the native summary remains keyboard-accessible.
-        tile.addEventListener('click',function(e){
-            if (!details.contains(e.target)) {details.open=!details.open;}
-        });
+        // The native summary is the sole trigger for this control.
+        // KPI body clicks must not change settings or open the menu.
         return tile;
     };
     Overview.prototype._render = function () {
