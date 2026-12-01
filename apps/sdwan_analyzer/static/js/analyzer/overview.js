@@ -193,6 +193,7 @@
         this.chartRange.value = this.range;
         this.chartRange.addEventListener('change', function () {
             self.range = self.chartRange.value;
+            self.chartZoom = 1;
             self.loadChart();
         });
         this.refresh = U.button('Refresh', function () { self.reload(); });
@@ -779,15 +780,36 @@
             h('p',{class:'ov-muted',text:'Latest timestamped events reported by NCOS; the router may retain only a limited recent-event cache.'})]);
     };
     Overview.prototype._throughputPanel = function () {
-        this.chartHost = h('div', {class: 'ov-chart-host', 'aria-live': 'polite'});
-        this.chartLegend = h('div', {class: 'ov-legend'});
-        var controls = h('div',{class:'ov-history-controls'},[
-            h('label',{for:'ov-chart-time-range',text:'History window'}),
-            this.chartRange
+        var self=this;
+        this.chartHost=h('div',{class:'ov-chart-host','aria-live':'polite'});
+        this.chartLegend=h('div',{class:'ov-legend'});
+        this.chartZoomIn=h('button',{type:'button',class:'ov-zoom-btn',text:'+',title:'Zoom in on latest recorded intervals',
+            'aria-label':'Zoom in on throughput history'});
+        this.chartZoomOut=h('button',{type:'button',class:'ov-zoom-btn',text:'−',title:'Zoom out to a longer recorded interval',
+            'aria-label':'Zoom out of throughput history'});
+        this.chartZoomReset=h('button',{type:'button',class:'ov-zoom-reset',text:'Fit',title:'Fit available history',
+            'aria-label':'Fit available recorded throughput history'});
+        this.chartZoomIn.addEventListener('click',function(){
+            self.chartZoom=Math.min(64,self.chartZoom*2);
+            self._drawChart(self.chartFrom,self.chartTo);
+        });
+        this.chartZoomOut.addEventListener('click',function(){
+            self.chartZoom=Math.max(1,self.chartZoom/2);
+            self._drawChart(self.chartFrom,self.chartTo);
+        });
+        this.chartZoomReset.addEventListener('click',function(){
+            self.chartZoom=1;self._drawChart(self.chartFrom,self.chartTo);
+        });
+        var controls=h('div',{class:'ov-history-controls'},[
+            h('label',{for:'ov-chart-time-range',text:'History window'}),this.chartRange,
+            this.chartZoomOut,this.chartZoomIn,this.chartZoomReset
         ]);
-        var content = h('div', {class: 'ov-chart-content'}, [h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend]),
-            h('p', {class: 'ov-chart-foot', text: 'Historical RX throughput from stored counter intervals. Focus a line by selecting its interface; different traffic layers are not additive.'})]);
-        return panel('Key Telemetry — Interface Throughput', content, controls);
+        var content=h('div',{class:'ov-chart-content'},[
+            h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend]),
+            h('p',{class:'ov-chart-foot',text:
+                'RX throughput from recorded counter intervals. Click a series to focus or restore all; zoom to inspect recent measurements. Different traffic layers are not additive.'})
+        ]);
+        return panel('WBOND Interface Throughput',content,controls);
     };
     Overview.prototype._chartInterfaces = function () {
         var topo=this.topology || {}, all=[],seen={};
@@ -834,6 +856,7 @@
         this.chartHost.appendChild(h('p', {class: 'ov-loading', text: 'Loading stored throughput history…'}));
         var now = number(this.snapshot.timestamp) || (Date.now() / 1000);
         var from = now - Number(this.range);
+        this.chartFrom=from;this.chartTo=now;
         // Bounded per-interface reads. A failure on a single path does not erase the rest.
         Promise.all(choices.map(function (i) {
             return A.fetchRates(i.uid, from).then(function (r) {
@@ -884,12 +907,26 @@
                 zoomed = true;
             }
         }
-        var max = 0;
-        series.forEach(function (s) { s.intervals.forEach(function (iv) {
-            if (iv.end >= plotFrom && iv.end <= plotTo && number(iv.rx) !== null) {
-                max = Math.max(max, iv.rx);
-            }
-        }); });
+        var fittedFrom=plotFrom,fittedTo=plotTo;
+        if (this.chartZoom>1 && measured.length) {
+            var zoomWidth=Math.max(60,(fittedTo-fittedFrom)/this.chartZoom);
+            plotFrom=Math.max(fittedFrom,fittedTo-zoomWidth);
+            plotTo=fittedTo;zoomed=true;
+        }
+        if (this.chartZoomIn) {this.chartZoomIn.disabled=this.chartZoom>=64||!measured.length;}
+        if (this.chartZoomOut) {this.chartZoomOut.disabled=this.chartZoom<=1;}
+        if (this.chartZoomReset) {this.chartZoomReset.disabled=this.chartZoom<=1;}
+        // Rescale the Y-axis for the actual plotted interval and focused
+        // interface; never use an invisible series peak to flatten the view.
+        var max=0;
+        series.forEach(function(s){
+            if (self.activeUid && self.activeUid!==s.uid) {return;}
+            s.intervals.forEach(function(iv){
+                if(iv.end>=plotFrom && iv.end<=plotTo && number(iv.rx)!==null) {
+                    max=Math.max(max,iv.rx);
+                }
+            });
+        });
         var axis = F.niceAxis(max, 4), unit = F.pickUnit(axis.max);
         var W = 760, H = 280, L = 76, R = 22, T = 20, B = 48;
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -916,35 +953,41 @@
                  F.timeTickLabel(t,ticks.step,plotTo-plotFrom));
         });
         series.forEach(function (s, i) {
-            var color = COLORS[i % COLORS.length], focused = s.uid === self.activeUid;
+            var color=s.color || COLORS[i % COLORS.length],
+                focused=!self.activeUid || s.uid===self.activeUid;
             S.runs(s.intervals,'rx').forEach(function (run) {
                 var shown = run.filter(function (p) { return p.t >= plotFrom && p.t <= plotTo; });
                 if (!shown.length) { return; }
                 var d = shown.map(function (p,j) { return (j ? 'L' : 'M') +
                     x(p.t).toFixed(2) + ',' + y(p.v).toFixed(2); }).join(' ');
                 node('path', {d:d, fill:'none', stroke:color, 'stroke-width':focused?3.1:2.1,
-                    opacity:focused?1:0.4, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
+                    opacity:focused?1:0.12, 'stroke-linecap':'round', 'stroke-linejoin':'round'});
                 shown.forEach(function (pt) {
                     node('circle',{cx:x(pt.t),cy:y(pt.v),r:focused?3.6:2.5,fill:color,
-                        opacity:focused?1:0.65});
+                        opacity:focused?1:0.18});
                 });
             });
-            var box = h('input',{type:'radio', name:'ov-focused-interface', value:s.uid});
-            box.checked = focused;
-            box.addEventListener('change', function () { self.activeUid = s.uid; self._drawChart(from,to); });
-            self.chartLegend.appendChild(h('label', {}, [box, h('span', {class:'ov-linekey', style:'border-color:'+color}),
-                h('span', {text:s.label + (s.truncated?' (partial)':'')})]));
+            var button=h('button',{type:'button',class:'ov-series-toggle'+
+                    (self.activeUid===s.uid?' ov-series-focused':''),
+                'aria-pressed':String(self.activeUid===s.uid),
+                title:self.activeUid===s.uid?'Show all interfaces':'Focus this interface'},[
+                    h('span',{class:'ov-linekey',style:'border-color:'+color}),
+                    h('span',{text:s.label+(s.truncated?' (partial)':'')})
+                ]);
+            button.addEventListener('click',function(){
+                self.activeUid=self.activeUid===s.uid?null:s.uid;
+                self._drawChart(from,to);
+            });
+            self.chartLegend.appendChild(button);
         });
         this.chartHost.appendChild(svg);
         // A small coverage notice makes the difference between the requested
         // history window and the recorded portion explicit.
-        if (zoomed) {
-            this.chartHost.appendChild(h('p', {class:'ov-history-coverage',
-                text:'Recorded measurements: ' + F.dateTime(coverageStart) +
-                    ' – ' + F.dateTime(coverageEnd) +
-                    '. Axis zoomed within the selected ' +
-                    (Number(this.range)===3600?'1h':Number(this.range)===21600?'6h':
-                        Number(this.range)===86400?'24h':'7d') + ' window.'}));
+        if (measured.length) {
+            this.chartHost.appendChild(h('p',{class:'ov-history-coverage',
+                text:'Recorded: '+F.dateTime(coverageStart)+' – '+F.dateTime(coverageEnd)+
+                ' · Displayed axis: '+F.dateTime(plotFrom)+' – '+F.dateTime(plotTo)+
+                (zoomed?' (fitted/zoomed)':'')}));
         }
         var tooltip = h('div', {class:'ov-chart-tooltip', role:'status', hidden:true});
         this.chartHost.appendChild(tooltip);
@@ -956,7 +999,8 @@
             focusPoint.setAttribute('visibility','hidden');
         }
         function showHover(t,clientX) {
-            var active=series.filter(function (s) {return s.uid===self.activeUid;})[0];
+            var active=series.filter(function(s){return s.uid===self.activeUid;})[0] ||
+                series.filter(function(s){return S.hasAnyValue(s.intervals);})[0];
             var intervals=active ? active.intervals.filter(function (iv) {
                 return number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo;
             }) : [];
