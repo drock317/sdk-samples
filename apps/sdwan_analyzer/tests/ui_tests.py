@@ -306,6 +306,29 @@ def test_ui_chart_logic_in_browser():
           'browser checks ran ({} checks)'.format(len(lines)))
 
 
+def test_responsive_navigation_in_browser():
+    """Use the real shell CSS and navigation controller at narrow and desktop
+    viewport widths. A mobile drawer must never become full viewport width."""
+    print('test_responsive_navigation_in_browser')
+    if _chrome() is None:
+        print('  SKIP: no Chrome/Edge installed for responsive navigation checks')
+        return
+    page = 'file://' + os.path.join(_HERE, 'ui', 'responsive_nav_checks.html')
+    for width in (620, 1100):
+        out, err = _run_chrome(['--window-size={},850'.format(width),
+            '--virtual-time-budget=3000', '--dump-dom', page])
+        lines = [l for l in out.split('\n')
+                 if l.startswith(('PASS: ', 'FAIL: '))]
+        for line in lines:
+            check(line.startswith('PASS'), 'viewport {}: {}'.format(width, line[6:]))
+        check(len(lines) >= (6 if width == 620 else 2) and
+              'DONE' in out and not any(line.startswith('FAIL') for line in lines),
+              'responsive navigation checked at {}px ({} checks)'.format(
+                  width, len(lines)))
+        check('Uncaught' not in err,
+              'responsive navigation emitted no uncaught errors at {}px'.format(width))
+
+
 def test_overview_layout_in_browser():
     """Synthetic DOM test: full-width topology, SWANS filtering, tile-only
     visibility and WBOND/member chart focus and zoom. No router I/O."""
@@ -432,6 +455,7 @@ def serve_for_manual_look():
 
 
 TESTS = [
+    test_responsive_navigation_in_browser,
     test_overview_layout_in_browser,
     test_overview_chart_host_attached,
     test_ui_static_serving_is_confined,
