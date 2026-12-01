@@ -1452,41 +1452,67 @@ class WebAppTemplate {
         var toggle = document.getElementById('sidebar-toggle');
         if (!sidebar || !toggle) return;
 
-        // Populate title on nav items from their text content for hover tooltips
         var navItems = sidebar.querySelectorAll('.nav-item');
         navItems.forEach(function(item) {
             var text = '';
             item.childNodes.forEach(function(node) {
-                if (node.nodeType === 3) { // Text node
-                    text += node.textContent.trim();
-                }
+                if (node.nodeType === 3) { text += node.textContent.trim(); }
             });
-            if (text) {
-                item.setAttribute('data-nav-label', text);
-            }
+            if (text) { item.setAttribute('data-nav-label', text); }
         });
-
-        var updateTitles = function() {
-            var isCollapsed = sidebar.classList.contains('sidebar-collapsed');
-            navItems.forEach(function(item) {
-                var label = item.getAttribute('data-nav-label') || '';
-                item.title = isCollapsed ? label : '';
-            });
+        var narrow = window.matchMedia('(max-width: 768px)');
+        // Desktop preference survives narrow-screen mode. A mobile drawer
+        // should never overwrite the user's desktop navigation preference.
+        var desktopCollapsed = localStorage.getItem('sidebar-collapsed') === 'true';
+        var apply = function() {
+            if (narrow.matches) {
+                sidebar.classList.add('sidebar-collapsed');
+            } else {
+                sidebar.classList.toggle('sidebar-collapsed', desktopCollapsed);
+            }
+            updateTitles();
         };
-
-        // Restore saved state (default: expanded)
-        var saved = localStorage.getItem('sidebar-collapsed');
-        if (saved === 'true') {
-            sidebar.classList.add('sidebar-collapsed');
-        }
-        updateTitles();
-
+        var updateTitles = function() {
+            var collapsed = sidebar.classList.contains('sidebar-collapsed');
+            navItems.forEach(function(item) {
+                item.title = collapsed ? (item.getAttribute('data-nav-label') || '') : '';
+            });
+            var expanded = !collapsed;
+            toggle.setAttribute('aria-expanded', String(expanded));
+            toggle.setAttribute('aria-label', expanded ? 'Collapse navigation' : 'Expand navigation');
+            toggle.title = expanded ? 'Collapse navigation' : 'Expand navigation';
+        };
+        apply();
         toggle.addEventListener('click', function() {
             sidebar.classList.toggle('sidebar-collapsed');
-            localStorage.setItem('sidebar-collapsed',
-                sidebar.classList.contains('sidebar-collapsed') ? 'true' : 'false');
+            if (!narrow.matches) {
+                desktopCollapsed = sidebar.classList.contains('sidebar-collapsed');
+                localStorage.setItem('sidebar-collapsed', desktopCollapsed ? 'true' : 'false');
+            }
             updateTitles();
         });
+        // The drawer is transient on small screens: a navigation selection,
+        // outside click or Escape returns it to the nonobscuring icon rail.
+        var closeMobile = function() {
+            if (!narrow.matches || sidebar.classList.contains('sidebar-collapsed')) return;
+            sidebar.classList.add('sidebar-collapsed');
+            updateTitles();
+        };
+        sidebar.querySelectorAll('a').forEach(function(link) {
+            link.addEventListener('click', closeMobile);
+        });
+        document.addEventListener('pointerdown', function(event) {
+            if (!sidebar.contains(event.target)) { closeMobile(); }
+        });
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') {
+                var open = narrow.matches && !sidebar.classList.contains('sidebar-collapsed');
+                closeMobile();
+                if (open) { toggle.focus(); }
+            }
+        });
+        if (narrow.addEventListener) { narrow.addEventListener('change', apply); }
+        else if (narrow.addListener) { narrow.addListener(apply); }
     }
 
     loadAppVersion() {
