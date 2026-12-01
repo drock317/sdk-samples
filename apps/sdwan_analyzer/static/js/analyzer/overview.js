@@ -856,12 +856,24 @@
         }
         table.appendChild(body);
         var windowInfo=j.window||{},partial=!!j.coverage_partial;
-        var note='Read-only journal from stored observations and steering definition versions. '+
+        var previous=j.last_ncos_event, context=null;
+        if(previous && number(previous.timestamp)!==null){
+            var details=previous.details||{};
+            context=h('div',{class:'ov-journal-last-known'},[
+                h('strong',{text:'Last NCOS event (outside selected window)'}),
+                h('span',{text:clock12(previous.timestamp,true)+' · '+
+                    txt(previous.subject,'Unnamed rule')}),
+                h('span',{text:txt(previous.summary,'Steering event')}),
+                h('span',{class:'ov-muted',text:'Historical context only; this event is not counted as a change within the selected window.'})
+            ]);
+        }
+        var note='Journal combines stored observations, steering definition versions and the current cached NCOS event list. '+
             'NCOS events retain reported times; state/configuration changes are detected between observations.';
         if(partial)note+=' History scan was partial; newer records may not be included.';
         if(j.events_truncated)note+=' Showing the most recent 30 journal entries.';
         return h('div',{class:'ov-journal'},[
             h('div',{class:'ov-journal-list ov-table-wrap'},[table]),
+            context,
             h('p',{class:'ov-muted',text:note})]);
     };
     Overview.prototype._throughputPanel = function () {
