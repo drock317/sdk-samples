@@ -1089,12 +1089,21 @@
                 ' · Displayed axis: '+F.dateTime(plotFrom)+' – '+F.dateTime(plotTo)+
                 (zoomed?' (fitted/zoomed)':'')}));
         }
-        var tooltip = h('div', {class:'ov-chart-tooltip', role:'status', hidden:true});
+        // Dedicated readout BELOW the SVG: a floating tooltip can hide the
+        // very point being inspected, especially at the right chart edge.
+        // Keep a stable-height readout so pointer movement never jumps layout.
+        var tooltip = h('div', {class:'ov-chart-tooltip ov-chart-inspector', role:'status',
+            'aria-live':'polite'},[
+                h('span',{class:'ov-muted',text:
+                    'Hover a data point to inspect its RX, TX and observation interval.'})
+            ]);
         this.chartHost.appendChild(tooltip);
         var marker = node('line',{x1:L,x2:L,y1:T,y2:H-B,class:'ov-chart-marker',visibility:'hidden'});
         var focusPoint = node('circle',{cx:L,cy:T,r:6,class:'ov-chart-focus',visibility:'hidden'});
         function hideHover() {
-            tooltip.hidden=true;
+            U.clear(tooltip);
+            tooltip.appendChild(h('span',{class:'ov-muted',text:
+                'Hover a data point to inspect its RX, TX and observation interval.'}));
             marker.setAttribute('visibility','hidden');
             focusPoint.setAttribute('visibility','hidden');
         }
@@ -1138,19 +1147,13 @@
                 tooltip.appendChild(h('span',{text:'Validity: RX '+S.statusText(iv.rxStatus)+
                     ', TX '+S.statusText(iv.txStatus)}));
             }
-            tooltip.hidden=false;
             marker.setAttribute('x1',xpos); marker.setAttribute('x2',xpos);
             marker.setAttribute('visibility','visible');
             if (iv.rx!==null) {
                 focusPoint.setAttribute('cx',xpos);focusPoint.setAttribute('cy',y(iv.rx));
                 focusPoint.setAttribute('visibility','visible');
             } else {focusPoint.setAttribute('visibility','hidden');}
-            var hostBox=self.chartHost.getBoundingClientRect();
-            var svgBox=svg.getBoundingClientRect();
-            var pixelX=svgBox.left-hostBox.left+(xpos/W)*svgBox.width;
-            var tooltipWidth=tooltip.offsetWidth || 210;
-            tooltip.style.left=Math.max(4,Math.min(pixelX+12,hostBox.width-tooltipWidth-4))+'px';
-            tooltip.style.top=Math.max(4,(svgBox.top-hostBox.top)+12)+'px';
+
         }
         var overlay=node('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent',
             class:'ov-chart-hit',tabindex:'0','aria-label':'Inspect historical throughput intervals'});
