@@ -256,14 +256,14 @@ def test_overview_chart_host_attached():
     start = source.index('Overview.prototype._throughputPanel = function')
     end = source.index('Overview.prototype._chartInterfaces =', start)
     panel_source = source[start:end]
-    check("h('div', {class: 'ov-chart-content'}, [" in panel_source,
-          'Overview throughput wrapper passes attrs and a children array separately')
-    check("h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend])"
-          in panel_source,
-          'throughput chart host and legend are children of visible layout')
-    check("return panel('Key Telemetry — Interface Throughput', content, controls)"
-          in panel_source,
-          'rendered Overview throughput panel receives populated content')
+    compact = ''.join(panel_source.split())
+    check("h('div',{class:'ov-chart-content'},[" in compact,
+          'Overview throughput wrapper passes attrs and children separately')
+    check("h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend])"
+          in compact, 'chart host and legend are children of the visible layout')
+    check("returnpanel(" in compact and "content,controls)" in compact and
+          "'WBOND Interface Throughput'" in panel_source,
+          'Overview throughput panel receives content and supported bond label')
 
 
 # --- headless Chrome ---------------------------------------------------------
