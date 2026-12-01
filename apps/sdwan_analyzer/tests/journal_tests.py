@@ -1,0 +1,141 @@
+"""Recent Changes journal: synthetic evidence, no NCOS or HTTP I/O."""
+from analyzer import journal
+from analyzer import service
+from analyzer import foundation
+from analyzer import query
+
+check = None
+
+
+def bind(callback):
+    global check
+    check = callback
+
+
+def _obs(ts, wan=None, bond=None, events=None):
+    result = {'collected_ts': ts}
+    if wan is not None:
+        result['wan'] = {'paths': [
+            {'uid': uid, 'object_class': 'physical',
+             'connection_state': state} for uid, state in wan]}
+    if bond is not None:
+        result['wbond'] = [bond]
+    if events is not None:
+        result['steering_events'] = events
+    return result
+
+
+def _bond(link='up', attach='attached'):
+    return {'iface': 'gres-hub0', 'link_state': link, 'members': [
+        {'member_uid': 'mdm-1', 'attach_state': attach}]}
+
+
+def test_journal_history_and_dedupe():
+    print('test_journal_history_and_dedupe')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t+3600)
+    event = {'steering_rule': 'Office 365', 'metric_ts': t+15,
+             'reason': 'path change', 'wan_from': 'Ethernet',
+             'wan_to': 'T-Mobile', 'total_flows_moved': 4,
+             'wan_from_uid': 'ethernet-wan', 'wan_to_uid': 'mdm-1'}
+    sink.add(_obs(t, [('mdm-1', 'connected')], _bond(), [event]))
+    sink.add(_obs(t+60, [('mdm-1', 'disconnected')],
+                  _bond('down', 'detached'), [event]))
+    sink.add(_obs(t+120, [('mdm-1', 'disconnected')],
+                  _bond('down', 'detached'), [event]))
+    out = sink.result({'truncated': False, 'skipped_lines': 0})
+    kinds = [e['kind'] for e in out['entries']]
+    check(kinds.count('steering_event') == 1,
+          'repeated cached NCOS event stored once in journal')
+    check(kinds.count('wan_state') == 1,
+          'connected to disconnected emits one observed WAN transition')
+    check(kinds.count('bond_state') == 1 and kinds.count('bond_member') == 1,
+          'bond link and attachment changes are separately evidenced')
+    observed = [e for e in out['entries'] if e['kind'] == 'wan_state'][0]
+    check(observed['time_semantics'] == 'between_observations' and
+          observed['details']['previous_observed_ts'] == t,
+          'WAN change retains previous measurement timestamp')
+    check(out['entries'][0]['timestamp'] == t+60,
+          'journal entries are returned newest first')
+    check(not out['coverage_partial'], 'complete scan does not report partial coverage')
+
+
+def test_journal_partial_and_unknown():
+    print('test_journal_partial_and_unknown')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t+3600)
+    sink.add(_obs(t, [('mdm-1', 'unknown')]))
+    sink.add(_obs(t+60, [('mdm-1', 'connected')]))
+    sink.add({'collected_ts': t+100})       # unrelated successful collector
+    sink.add(_obs(t+120, [('mdm-1', 'disconnected')]))
+    result = sink.result({'truncated': True, 'skipped_lines': 3})
+    check(len(result['entries']) == 1 and
+          result['entries'][0]['timestamp'] == t+120,
+          'no invented transition from missing or unknown baselines')
+    check(result['coverage_partial'], 'truncated scan is marked partial')
+    sink.add(_obs(t+130, events=[
+        {'metric_ts': t-99999, 'steering_rule': 'Old event'}]))
+    check(len(sink.result({'truncated': False})['entries']) == 1,
+          'stale NCOS event outside journal window is not presented as recent')
+
+
+def test_journal_definition_changes():
+    print('test_journal_definition_changes')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t+3600)
+    transition = {'detected_ts': t+10,
+                  'events': [{'rule_name': 'Best Effort',
+                              'rule_key': 'best effort',
+                              'change_type': 'rule_priority_changed',
+                              'field': 'trigger_priority',
+                              'previous': [20], 'current': [10],
+                              'from_version': 2, 'to_version': 3,
+                              'previous_observed_ts': t,
+                              'derived_from': 'live_observation'}]}
+    sink.merge_definition_changes({'transitions': [transition]})
+    sink.merge_definition_changes({'transitions': [transition]})
+    entry = sink.result({'truncated': False})['entries']
+    check(len(entry) == 1 and entry[0]['kind'] == 'definition_change',
+          'definition version change deduplicates by version and rule')
+    check(entry[0]['summary'] == 'Rule priority changed' and
+          entry[0]['details']['previous'] == [20],
+          'definition journal retains values without claiming a user edit')
+
+
+def test_journal_service_contract():
+    print('test_journal_service_contract')
+    t = 1796140000
+    svc = object.__new__(service.AnalyzerService)
+    svc._clock = lambda: t
+    seen = []
+    def scan(start, end, sinks):
+        seen.append((start, end))
+        sinks[0].add(_obs(t-90, [('mdm-1', 'connected')]))
+        sinks[0].add(_obs(t-30, [('mdm-1', 'disconnected')]))
+        return {'requested_start': start, 'requested_end': end,
+                'observations_scanned': 2, 'truncated': False,
+                'skipped_lines': 0}
+    svc._scan_history = scan
+    svc._view_inputs = lambda: ({}, {}, {})
+    original = foundation.steering_changes_view
+    foundation.steering_changes_view = lambda *args: {'transitions': []}
+    try:
+        svc._config_store = None
+        svc._defs_tracker = None
+        out = svc.query_journal('hours=6&limit=2')
+        check(seen == [(t-6*3600, t)] and out['window']['hours'] == 6,
+              'journal service uses configured bounded history window')
+        check(len(out['entries']) == 1 and
+              out['entries'][0]['kind'] == 'wan_state',
+              'service returns persisted journal entries')
+        try:
+            svc.query_journal('hours=48')
+            check(False, 'invalid journal period rejected')
+        except query.QueryError as err:
+            check(err.status == 400, 'unsupported journal window returns HTTP 400')
+    finally:
+        foundation.steering_changes_view = original
+
+
+TESTS = [test_journal_history_and_dedupe, test_journal_partial_and_unknown,
+         test_journal_definition_changes, test_journal_service_contract]
