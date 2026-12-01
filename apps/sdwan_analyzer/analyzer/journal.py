@@ -9,6 +9,7 @@ MAX_JOURNAL_EVENTS = 150
 MAX_RESPONSE_EVENTS = 30
 WINDOW_S = 86400
 MAX_TRANSITION_GAP_S = 7200
+MIN_WEIGHT_STEP = 15  # reported control-weight units, not traffic percentages
 
 CHANGE_LABELS = {
     'rule_added': 'Steering rule appeared',
@@ -39,6 +40,18 @@ def _value(v):
     return str(v)[:128] if v is not None else None
 
 
+def _weight_number(value):
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        return None
+    if value != value or abs(value) > 1000000:
+        return None
+    return value
+
+
+def _weight_text(value):
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
 class Journal(object):
     """One sink for the bounded history scan; no full observations retained."""
 
@@ -51,6 +64,7 @@ class Journal(object):
         self._wan_prev = {}
         self._bond_prev = {}
         self._member_prev = {}
+        self._weight_prev = {}
         self.latest_ncos_event = None
 
     def _add(self, entry, key):
@@ -120,6 +134,56 @@ class Journal(object):
                             state, ts, 'Attachment: {} → {}'.format(old[0], state),
                             {'bond_interface': iface, 'member_uid': mid})
                     self._member_prev[key] = (state, ts)
+                # Material changes in reported member control weights are
+                # observable operational changes, not NCOS steering events.
+                # Produce at most ONE adjustment entry per bond/observation;
+                # never derive "traffic percentage" from these weights.
+                before = self._weight_prev.get(iface)
+                current = {}
+                for member in bond.get('members') or []:
+                    if not isinstance(member, dict):
+                        continue
+                    mid = member.get('member_uid') or member.get('tunnel_iface')
+                    if not mid:
+                        continue
+                    dl = member.get('current_download_weight')
+                    ul = member.get('current_upload_weight')
+                    if (_weight_number(dl) is not None or
+                            _weight_number(ul) is not None):
+                        current[str(mid)] = {
+                            'download': _weight_number(dl),
+                            'upload': _weight_number(ul)}
+                if current:
+                    if before and 0 < ts - before[0] <= MAX_TRANSITION_GAP_S:
+                        shifts = []
+                        for mid in sorted(set(before[1]) & set(current)):
+                            for direction in ('download', 'upload'):
+                                old = before[1][mid].get(direction)
+                                new = current[mid].get(direction)
+                                if old is not None and new is not None and (
+                                        abs(new-old) >= MIN_WEIGHT_STEP):
+                                    shifts.append((mid, direction, old, new))
+                        if shifts:
+                            worst = max(shifts, key=lambda ch: abs(ch[3]-ch[2]))
+                            self._add({
+                                'timestamp': ts, 'kind': 'bond_weight_adjustment',
+                                'source': 'Observed', 'subject': iface,
+                                'summary': 'WBOND weight adjustment ({}: {} → {})'.format(
+                                    worst[1], _weight_text(worst[2]),
+                                    _weight_text(worst[3])),
+                                'time_semantics': 'between_observations',
+                                'details': {
+                                    'bond_interface': iface,
+                                    'previous_observed_ts': before[0],
+                                    'detected_ts': ts,
+                                    'changed_members': [{
+                                        'member_uid': mid, 'direction': direction,
+                                        'previous': old, 'current': new}
+                                        for mid, direction, old, new in shifts],
+                                    'weight_units': 'NCOS control weights, not traffic percentages',
+                                    'across_gap': False}
+                            }, ('weight', iface, ts))
+                    self._weight_prev[iface] = (ts, current)
 
     def _add_steering_events(self, events, collected_ts, timestamp_field):
         """Merge raw latest-cache and compact stored NCOS events by native epoch.
