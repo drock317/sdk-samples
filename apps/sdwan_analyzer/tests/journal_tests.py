@@ -127,6 +127,35 @@ def test_journal_keeps_latest_across_sources():
           'bounded journal reports retained-entry truncation')
 
 
+def test_latest_ncos_cache_merging():
+    print('test_latest_ncos_cache_merging')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t)
+    stored = {'steering_rule': 'Webmail', 'metric_ts': t-60,
+              'reason': 'path changed', 'wan_from_uid': 'ethernet-wan',
+              'wan_to_uid': 'mdm-1', 'wan_from': 'Ethernet',
+              'wan_to': 'T-Mobile'}
+    cached = dict(stored)
+    cached.pop('metric_ts')
+    cached['epoch'] = t-60
+    sink.add(_obs(t-55, events=[stored]))
+    sink.add_current_events([cached], t)
+    out = sink.result({'truncated': False})
+    check(len(out['entries']) == 1 and out['last_ncos_event'] is None,
+          'cached and persisted same native NCOS event are merged once')
+
+    older = dict(cached)
+    older['epoch'] = t-90000
+    older['steering_rule'] = 'Older policy'
+    old_sink = journal.Journal(t-3600, t)
+    old_sink.add_current_events([older], t)
+    out = old_sink.result({'truncated': False})
+    check(not out['entries'] and
+          out['last_ncos_event']['timestamp'] == t-90000,
+          'out-of-window event is explicitly preserved only as older context')
+    check(out['last_ncos_event']['time_semantics'] == 'ncos_event_time',
+          'out-of-window event keeps native event epoch')
+
 def test_journal_service_contract():
     print('test_journal_service_contract')
     t = 1796140000
@@ -141,7 +170,9 @@ def test_journal_service_contract():
                 'observations_scanned': 2, 'truncated': False,
                 'skipped_lines': 0}
     svc._scan_history = scan
-    svc._view_inputs = lambda: ({}, {}, {})
+    svc._view_inputs = lambda: ({'timestamp': t,
+        'traffic_steering': {'events': [
+            {'epoch': t-120, 'steering_rule': 'Webmail', 'reason': 'selection'}]}}, {}, {})
     original = foundation.steering_changes_view
     foundation.steering_changes_view = lambda *args: {'transitions': []}
     try:
@@ -150,9 +181,10 @@ def test_journal_service_contract():
         out = svc.query_journal('hours=6&limit=2')
         check(seen == [(t-6*3600, t)] and out['window']['hours'] == 6,
               'journal service uses configured bounded history window')
-        check(len(out['entries']) == 1 and
-              out['entries'][0]['kind'] == 'wan_state',
-              'service returns persisted journal entries')
+        check(len(out['entries']) == 2 and
+              set(e['kind'] for e in out['entries']) ==
+              {'wan_state', 'steering_event'},
+              'service combines stored transitions with the cached NCOS event')
         try:
             svc.query_journal('hours=48')
             check(False, 'invalid journal period rejected')
@@ -163,5 +195,6 @@ def test_journal_service_contract():
 
 
 TESTS = [test_journal_history_and_dedupe, test_journal_partial_and_unknown,
+         test_latest_ncos_cache_merging,
          test_journal_keeps_latest_across_sources,
          test_journal_definition_changes, test_journal_service_contract]
