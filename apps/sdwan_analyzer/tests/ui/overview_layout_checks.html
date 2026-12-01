@@ -46,6 +46,22 @@
         instance.wbondConfig=null;instance.dayMeta={observations_today:3,count_complete:true};
         instance._build();instance._render();
         check(instance.stats.children.length===5,'all five KPI tiles preserved');
+        check(instance.eventsHost.textContent.indexOf('Loading recorded changes')>=0,
+            'journal communicates pending historical response instead of stale snapshot events');
+        instance.journal={
+            entries:[{timestamp:t-10,source:'NCOS',kind:'steering_event',
+                time_semantics:'ncos_event_time',subject:'Best Effort',
+                summary:'Steering path: Ethernet → T-Mobile',
+                details:{reason:'path change',flows_moved:4}}],
+            window:{hours:24},coverage_partial:false,events_truncated:false
+        };
+        instance._renderEvents();
+        check(instance.eventsHost.textContent.indexOf('Steering path: Ethernet')>=0 &&
+            instance.eventsHost.textContent.indexOf('NCOS')>=0,
+            'journal displays persisted source-labelled event, not snapshot cache');
+        check(instance.eventsHost.querySelectorAll('.ov-journal-table tbody tr').length===1 &&
+            instance.eventsHost.querySelector('button[aria-label="Journal entry details"]'),
+            'journal preserves detailed event tooltips');
         check(instance.topSection.querySelector('.ov-topology')!==null,
             'full-width topology exists in its own section');
         check(instance.topSection.querySelector('.ov-topology-status')!==null,
