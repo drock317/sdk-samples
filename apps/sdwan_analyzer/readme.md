@@ -1070,10 +1070,13 @@ change or reset the device's existing telemetry cadence.
 
 Sources are labelled rather than presented as identical event types:
 
-- **NCOS**: deduplicated `steering_events[]` already persisted in observation
-  history. The timestamp is the native NCOS event epoch, not the time the
-  analyzer later collected the event cache. Repeated polls do not generate
-  duplicate entries.
+- **NCOS**: deduplicated `steering_events[]` from persisted observations
+  **and the latest already-collected snapshot cache**. The timestamp is
+  the native NCOS event epoch, not the time the analyzer later collected
+  the event cache. Repeated polls do not generate duplicate entries.
+  When the newest cached NCOS event is outside the selected 1/6/24-hour
+  window, the UI may display it separately as **older historical context**.
+  It is never included in the selected-window entries or assigned a newer time.
 - **Observed**: connectivity transitions of physical WANs, SD-WAN overlays,
   and WBOND interfaces, plus changes to WBOND member attachment status, when
   two successful readings disagree. First sightings, missing/unknown reads and
