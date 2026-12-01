@@ -340,3 +340,14 @@
 .ov-journal-table th:nth-child(2) {width:14%;}
 .ov-journal-table th:nth-child(3) {width:23%;}
 .ov-journal .ov-muted {line-height:1.5;margin-top:.5rem;font-size:.74rem;}
+
+/* Independent analysis columns: the short Steering Rules card must not
+ * inherit the height of the taller WBOND Snapshot in the other column. */
+.ov-analysis-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+    align-items:start;gap:1rem;min-width:0;margin-top:1rem;}
+.ov-analysis-stack {display:flex;flex-direction:column;align-items:stretch;gap:1rem;min-width:0;}
+.ov-analysis-stack > .ov-panel {min-width:0;}
+.ov-legacy-bottom {display:none !important;}
+@media(max-width:1150px) {
+    .ov-analysis-columns {grid-template-columns:minmax(0,1fr);}
+}
