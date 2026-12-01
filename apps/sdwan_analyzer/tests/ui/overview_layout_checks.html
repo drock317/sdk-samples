@@ -88,6 +88,22 @@
             'zoom-in redraws data-aware time axis and retains a coverage notice');
         instance.chartLegend.querySelectorAll('button')[1].click();
         check(instance.activeUid==='mdm-a','clicking a member line focuses that real interface');
+        // The layout must grow for newer devices with five active WAN members.
+        ['mdm-c','mdm-d','mdm-e'].forEach(function(uid,i){
+            physical.push(phys(uid,'Additional WAN '+(i+3),true));
+            bond.members.push(member(uid,'gres-'+uid));
+            topo.overlays.push({uid:'sdwan-'+uid,
+                underlay:{state:'resolved',uid:uid}});
+            snapshot.swans.paths.push({uid:'sdwan-'+uid,epoch:t,
+                latency_ms:25+i,jitter_ms:3+i});
+        });
+        instance._render();
+        check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===5,
+            'topology grows to five active members without fixed-card assumptions');
+        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===5,
+            'integrated path table grows with five measured members');
+        check(instance._chartInterfaces().length===6,
+            'WBOND and five underlay interfaces appear as separate chart choices');
     } catch(e) {
         lines.push('FAIL: unexpected browser exception: '+String(e&&e.stack||e));
     }
