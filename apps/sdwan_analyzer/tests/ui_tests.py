@@ -315,7 +315,7 @@ def test_overview_layout_in_browser():
         return
     out, err = _run_chrome(['--virtual-time-budget=3000', '--dump-dom',
         'file://' + os.path.join(_HERE, 'ui', 'overview_layout_checks.html')])
-    lines = [l for l in out.split('\\n') if l.startswith(('PASS: ', 'FAIL: '))]
+    lines = [l for l in out.split('\n') if l.startswith(('PASS: ', 'FAIL: '))]
     for line in lines:
         check(line.startswith('PASS'), line[6:])
     check(len(lines) >= 12 and 'DONE' in out and
