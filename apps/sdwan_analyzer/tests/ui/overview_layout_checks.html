@@ -124,6 +124,13 @@
         check(instance.chartHost.querySelector('svg')!==null &&
             instance.chartLegend.querySelectorAll('button').length===3,
             'throughput plot and all three series controls attach to the DOM');
+        var plot=instance.chartHost.querySelector('svg'),
+            readout=instance.chartHost.querySelector('.ov-chart-inspector');
+        check(!!readout && !!plot && !!(plot.compareDocumentPosition(readout) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+            'hover details are in a dedicated readout below the plot, not over its last dots');
+        check(readout.textContent.indexOf('Hover a data point')>=0,
+            'chart inspection readout displays a clear idle instruction');
         instance.chartZoomIn.click();
         check(instance.chartZoom===2 && instance.chartHost.textContent.indexOf('Displayed axis:')>=0,
             'zoom-in redraws data-aware time axis and retains a coverage notice');
