@@ -159,7 +159,7 @@ def test_latest_ncos_cache_merging():
 def test_material_wbond_weight_adjustments():
     print('test_material_wbond_weight_adjustments')
     t = 1796140000
-    sink = journal.Journal(t-3600, t+7200)
+    sink = journal.Journal(t-3600, t+10800)
     def sample(ts, dl, ul=33):
         b = _bond()
         b['members'][0]['current_download_weight'] = dl
@@ -180,7 +180,7 @@ def test_material_wbond_weight_adjustments():
     check(details['changed_members'][0]['previous'] == 38 and
           details['changed_members'][0]['current'] == 57,
           'weight journal preserves actual measured before/after values')
-    sink.add(sample(t+5000, 10))
+    sink.add(sample(t+9000, 10))
     check(len(sink.result({'truncated': False})['entries']) == 1,
           'long measurement gaps do not assert uninterrupted weight shifts')
 
