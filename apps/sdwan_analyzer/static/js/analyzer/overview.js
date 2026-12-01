@@ -693,7 +693,7 @@
             h('label',{for:'ov-chart-time-range',text:'History window'}),
             this.chartRange
         ]);
-        var content = h('div', [h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend]),
+        var content = h('div', {class: 'ov-chart-content'}, [h('div', {class: 'ov-chart-layout'}, [this.chartHost, this.chartLegend]),
             h('p', {class: 'ov-chart-foot', text: 'Historical RX throughput from stored counter intervals. Focus a line by selecting its interface; different traffic layers are not additive.'})]);
         return panel('Key Telemetry — Interface Throughput', content, controls);
     };
