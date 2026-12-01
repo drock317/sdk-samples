@@ -5,8 +5,6 @@ WAN and WBOND transitions describe differences between successful observations,
 not the exact moment of a network change. No router polling or writes.
 Python 3.8 compatible; bounded memory and per-request scans owned by service.
 """
-from collections import deque
-
 MAX_JOURNAL_EVENTS = 150
 MAX_RESPONSE_EVENTS = 30
 WINDOW_S = 86400
@@ -47,8 +45,9 @@ class Journal(object):
     def __init__(self, start_ts, end_ts):
         self.start_ts = start_ts
         self.end_ts = end_ts
-        self._events = deque(maxlen=MAX_JOURNAL_EVENTS)
+        self._events = []
         self._seen = set()
+        self._discarded = 0
         self._wan_prev = {}
         self._bond_prev = {}
         self._member_prev = {}
@@ -61,6 +60,11 @@ class Journal(object):
             return
         self._seen.add(key)
         self._events.append(entry)
+        if len(self._events) > MAX_JOURNAL_EVENTS:
+            oldest = min(range(len(self._events)),
+                         key=lambda i: self._events[i]['timestamp'])
+            self._events.pop(oldest)
+            self._discarded += 1
 
     def add(self, obs):
         ts = obs.get('collected_ts')
@@ -191,7 +195,7 @@ class Journal(object):
             'window': scan,
             'entries': items[:limit],
             'count_returned': min(limit, len(items)),
-            'events_truncated': len(items) > limit,
+            'events_truncated': len(items) > limit or self._discarded > 0,
             'coverage_partial': bool(scan.get('truncated') or
                                      scan.get('skipped_lines')),
             'notes': [
