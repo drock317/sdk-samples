@@ -73,6 +73,13 @@
         check(instance.eventsHost.querySelectorAll('.ov-journal-table tbody tr').length===1 &&
             instance.eventsHost.querySelector('button[aria-label="Journal entry details"]'),
             'journal preserves detailed event tooltips');
+        instance.journal={entries:[],coverage_partial:false,events_truncated:false,
+            last_ncos_event:{timestamp:t-90000,source:'NCOS',
+                subject:'Older policy',summary:'Policy registered',details:{}}};
+        instance._renderEvents();
+        check(instance.eventsHost.textContent.indexOf('Last NCOS event (outside selected window)')>=0 &&
+            instance.eventsHost.textContent.indexOf('Older policy')>=0,
+            'older cached event is visible as historical context, never in-window activity');
         check(instance.topSection.querySelector('.ov-topology')!==null,
             'full-width topology exists in its own section');
         check(instance.topSection.querySelector('.ov-topology-status')!==null,
@@ -81,10 +88,17 @@
             'SWANS table shows only the two connected, measured members');
         check(instance.topSection.querySelector('.ov-topology-status').textContent.indexOf('Ethernet WAN')===-1,
             'disconnected Ethernet is excluded from measured path status');
-        check(instance.main.children.length===2 &&
-            instance.main.textContent.indexOf('Most Active Steering Rules')>=0 &&
-            instance.main.textContent.indexOf('WBOND Snapshot')>=0,
-            'steering and WBOND panels remain unchanged in dedicated row');
+        check(instance.main.classList.contains('ov-analysis-columns') &&
+            instance.main.children.length===2 &&
+            instance.main.children[0].classList.contains('ov-analysis-stack') &&
+            instance.main.children[1].classList.contains('ov-analysis-stack'),
+            'independent vertical columns prevent the WBOND card from pushing throughput down');
+        check(instance.main.children[0].textContent.indexOf('Most Active Steering Rules')>=0 &&
+            instance.main.children[0].textContent.indexOf('Interface Throughput')>=0,
+            'Steering Rules is immediately above correctly named Interface Throughput');
+        check(instance.main.children[1].textContent.indexOf('WBOND Snapshot')>=0 &&
+            instance.main.children[1].textContent.indexOf('Recent Changes & Events')>=0,
+            'WBOND Snapshot is immediately above the independent event journal');
         var choices=instance._chartInterfaces().map(function(x){return x.uid;});
         check(choices.join(',')==='wbond-wbond0_hub0,mdm-a,mdm-b',
             'WBOND throughput includes actual members without physical/overlay double counting');
