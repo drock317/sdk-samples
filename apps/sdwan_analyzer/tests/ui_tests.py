@@ -262,8 +262,8 @@ def test_overview_chart_host_attached():
     check("h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend])"
           in compact, 'chart host and legend are children of the visible layout')
     check("returnpanel(" in compact and "content,controls)" in compact and
-          "'WBOND Interface Throughput'" in panel_source,
-          'Overview throughput panel receives content and supported bond label')
+          "'Interface Throughput'" in panel_source,
+          'Overview throughput panel receives content and generic interface title')
 
 
 # --- headless Chrome ---------------------------------------------------------
