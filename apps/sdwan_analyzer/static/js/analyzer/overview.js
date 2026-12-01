@@ -768,10 +768,11 @@
                     iv.end >= from && iv.end <= to) { measured.push(iv); }
             });
         });
-        var plotFrom = from, plotTo = to, zoomed = false;
+        var plotFrom = from, plotTo = to, zoomed = false, coverageStart = null, coverageEnd = null;
         if (measured.length) {
             var earliest = Math.min.apply(null, measured.map(function (iv) { return iv.start; }));
             var latest = Math.max.apply(null, measured.map(function (iv) { return iv.end; }));
+            coverageStart = earliest; coverageEnd = latest;
             var recordedSpan = Math.max(1, latest - earliest), chosenSpan = to - from;
             if (recordedSpan < chosenSpan * 0.4) {
                 var padding = Math.max(60, recordedSpan * 0.08);
@@ -843,9 +844,9 @@
         // history window and the recorded portion explicit.
         if (zoomed) {
             this.chartHost.appendChild(h('p', {class:'ov-history-coverage',
-                text:'Showing available recorded history (' + F.dateTime(plotFrom) +
-                    ' – ' + F.dateTime(plotTo) +
-                    '); zoomed within the selected ' +
+                text:'Recorded measurements: ' + F.dateTime(coverageStart) +
+                    ' – ' + F.dateTime(coverageEnd) +
+                    '. Axis zoomed within the selected ' +
                     (Number(this.range)===3600?'1h':Number(this.range)===21600?'6h':
                         Number(this.range)===86400?'24h':'7d') + ' window.'}));
         }
