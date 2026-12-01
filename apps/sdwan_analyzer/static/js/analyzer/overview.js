@@ -9,7 +9,7 @@
     var COLORS = ['#1174e6', '#229cbe', '#8750dc', '#d84294', '#248861', '#e58b27'];
     var RANGES = [{v: '3600', label: '1h'}, {v: '21600', label: '6h'},
                   {v: '86400', label: '24h'}, {v: '604800', label: '7d'}];
-    var MAX_CHART_SERIES = 5;
+    var MAX_CHART_SERIES = 12; // supports WBOND + up to five or more runtime members
     function txt(v, fallback) { return v === null || v === undefined || v === '' ? (fallback || 'Unavailable') : String(v); }
     function number(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
     function time(v) { return number(v) !== null && v > 0 ? F.dateTime(v) : 'Time unavailable'; }
@@ -790,33 +790,36 @@
         return panel('Key Telemetry — Interface Throughput', content, controls);
     };
     Overview.prototype._chartInterfaces = function () {
-        var topo = this.topology || {}, all = [], seen = {};
-        var primary = topo.primary && topo.primary.state === 'known' ? topo.primary.uid : null;
-        function add(uid, label, cls) {
-            if (!uid || seen[uid] || all.length >= MAX_CHART_SERIES) { return; }
-            seen[uid] = true; all.push({uid: uid, label: txt(label, uid), cls: cls});
+        var topo=this.topology || {}, all=[],seen={};
+        function add(uid,label,cls,color) {
+            if (!uid || seen[uid] || all.length>=MAX_CHART_SERIES) {return;}
+            seen[uid]=true;
+            all.push({uid:uid,label:txt(label,uid),cls:cls,color:color});
         }
-        var bonds = validArray(topo.bonds);
-        var bond = bonds.filter(function (b) { return b.wbond_device && b.wbond_device.uid === primary; })[0];
+        function colorOf(p) {
+            return wbondCarrierColor({physical_display_name:p.display_name||''});
+        }
+        var bonds=validArray(topo.bonds), bond=bonds[0]||null;
+        var phys=validArray(topo.physical);
         if (bond) {
-            add(primary, bond.display_name || 'Bonded WAN', 'wbond');
-            var phys = this._visiblePhysical();
+            var ref=bond.wbond_device || {};
+            if (ref.state==='resolved' && ref.uid) {
+                add(ref.uid,bond.display_name || 'Bonded WAN','wbond','#1165d8');
+            }
+            // Runtime members only; never add overlays to physical/WBOND totals.
             validArray(bond.members).forEach(function (m) {
-                var ref = m.physical || {};
-                if (ref.state !== 'resolved') { return; }
-                var p = phys.filter(function (x) { return x.uid === ref.uid; })[0];
-                if (p) { add(p.uid, p.display_name, 'physical'); }
+                var pref=m.physical||{};
+                if (pref.state!=='resolved') {return;}
+                var p=phys.filter(function (x) {return x.uid===pref.uid;})[0];
+                if (p) {add(p.uid,p.display_name,'physical',colorOf(p));}
             });
         } else {
-            var allPaths = this._visiblePhysical();
-            var primaryPath = validArray((this.snapshot.wan || {}).paths).filter(function (p) {
-                return p.uid === primary && (p.object_class === 'physical' || p.object_class === 'sdwan');
-            })[0];
-            if (primaryPath) { add(primaryPath.uid, primaryPath.display_name, primaryPath.object_class); }
-            allPaths.forEach(function (p) { add(p.uid, p.display_name, 'physical'); });
+            phys.filter(function (p) {
+                return maybeStatus(p.observed)==='connected';
+            }).forEach(function (p) {
+                add(p.uid,p.display_name,'physical',colorOf(p));
+            });
         }
-        // If the recorded primary is unknown, fall back to the first observed path without claiming it is primary.
-        if (!all.length) { this._visiblePhysical().forEach(function (p) { add(p.uid, p.display_name, 'physical'); }); }
         return all;
     };
     Overview.prototype.loadChart = function () {
@@ -825,8 +828,9 @@
         var choices = this._chartInterfaces();
         U.clear(this.chartHost); U.clear(this.chartLegend);
         if (!choices.length) { this.chartHost.appendChild(h('p', {class: 'ov-loading', text: 'No interfaces available for throughput history.'})); return; }
-        var previous = this.activeUid;
-        if (!choices.some(function (i) { return i.uid === previous; })) { this.activeUid = choices[0].uid; }
+        if (this.activeUid && !choices.some(function (i) {return i.uid===this.activeUid;},this)) {
+            this.activeUid=null;
+        }
         this.chartHost.appendChild(h('p', {class: 'ov-loading', text: 'Loading stored throughput history…'}));
         var now = number(this.snapshot.timestamp) || (Date.now() / 1000);
         var from = now - Number(this.range);
@@ -834,10 +838,10 @@
         Promise.all(choices.map(function (i) {
             return A.fetchRates(i.uid, from).then(function (r) {
                 var parsed = S.buildIntervals(r.rates);
-                return {uid:i.uid,label:i.label,intervals:parsed.intervals,
+                return {uid:i.uid,label:i.label,color:i.color,cls:i.cls,intervals:parsed.intervals,
                     fetched:r.rates.length,unplaced:parsed.unplaced,
                     truncated:r.truncated,skippedLines:r.skippedLines};
-            }).catch(function (err) { return {uid: i.uid, label: i.label, intervals: [], error: A.describe(err)}; });
+            }).catch(function (err) { return {uid:i.uid,label:i.label,color:i.color,cls:i.cls,intervals:[],error:A.describe(err)}; });
         })).then(function (results) {
             if (token !== self.chartToken) { return; }
             self.series = results;
