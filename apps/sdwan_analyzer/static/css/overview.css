@@ -241,3 +241,22 @@
 @media(max-width:650px) {
   .ov-history-controls {flex-wrap:wrap;justify-content:flex-end;}
 }
+
+/* History preview: full-width plot, readable ticks, concise focus legend. */
+.ov-chart-layout {grid-template-columns:minmax(0,1fr);gap:.45rem;}
+.ov-chart-host {position:relative;min-width:0;}
+.ov-chart-host svg {min-height:0;}
+.ov-legend {display:flex;flex-wrap:wrap;column-gap:1.1rem;row-gap:.5rem;padding:.15rem .2rem .4rem;}
+.ov-legend label {font-size:.83rem;line-height:1.5;}
+.ov-history-coverage {font-size:.78rem;color:var(--ov-muted);margin:.25rem 0 .5rem;line-height:1.5;}
+.ov-chart-tooltip {position:absolute;z-index:5;max-width:min(290px,94%);min-width:185px;
+    display:grid;gap:.25rem;padding:.65rem .8rem;border:1px solid var(--ov-border);
+    border-radius:.5rem;background:var(--sa-surface,#fff);color:var(--text-primary);
+    box-shadow:0 5px 20px rgba(0,0,0,.18);font-size:.8rem;line-height:1.4;
+    pointer-events:none;overflow-wrap:anywhere;}
+.ov-chart-tooltip[hidden] {display:none;}
+.ov-chart-tooltip strong {font-size:.85rem;}
+.ov-chart-marker {stroke:var(--ov-blue,#1677e8);stroke-width:1.3;stroke-dasharray:4 4;pointer-events:none;}
+.ov-chart-focus {fill:var(--sa-surface,#fff);stroke:var(--ov-blue,#1677e8);stroke-width:2.3;pointer-events:none;}
+.ov-chart-hit {cursor:crosshair;outline:none;}
+.ov-chart-hit:focus-visible {stroke:var(--ov-blue,#1677e8);stroke-width:2;}
