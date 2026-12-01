@@ -156,6 +156,35 @@ def test_latest_ncos_cache_merging():
     check(out['last_ncos_event']['time_semantics'] == 'ncos_event_time',
           'out-of-window event keeps native event epoch')
 
+def test_material_wbond_weight_adjustments():
+    print('test_material_wbond_weight_adjustments')
+    t = 1796140000
+    sink = journal.Journal(t-3600, t+7200)
+    def sample(ts, dl, ul=33):
+        b = _bond()
+        b['members'][0]['current_download_weight'] = dl
+        b['members'][0]['current_upload_weight'] = ul
+        return _obs(ts, bond=b)
+    sink.add(sample(t, 33))
+    sink.add(sample(t+60, 38))
+    check(not sink.result({'truncated': False})['entries'],
+          'small WBOND weight fluctuations do not flood events')
+    sink.add(sample(t+120, 57))
+    rows = sink.result({'truncated': False})['entries']
+    check(len(rows) == 1 and rows[0]['kind'] == 'bond_weight_adjustment',
+          'material dynamic WBOND weight change creates one observed entry')
+    check(rows[0]['source'] == 'Observed' and
+          rows[0]['time_semantics'] == 'between_observations',
+          'weight adjustment is labelled an observation, not an NCOS event')
+    details = rows[0]['details']
+    check(details['changed_members'][0]['previous'] == 38 and
+          details['changed_members'][0]['current'] == 57,
+          'weight journal preserves actual measured before/after values')
+    sink.add(sample(t+5000, 10))
+    check(len(sink.result({'truncated': False})['entries']) == 1,
+          'long measurement gaps do not assert uninterrupted weight shifts')
+
+
 def test_journal_service_contract():
     print('test_journal_service_contract')
     t = 1796140000
@@ -195,6 +224,7 @@ def test_journal_service_contract():
 
 
 TESTS = [test_journal_history_and_dedupe, test_journal_partial_and_unknown,
+         test_material_wbond_weight_adjustments,
          test_latest_ncos_cache_merging,
          test_journal_keeps_latest_across_sources,
          test_journal_definition_changes, test_journal_service_contract]
