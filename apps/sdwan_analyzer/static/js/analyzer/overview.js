@@ -294,6 +294,11 @@
             menu.appendChild(h('p',{class:'ov-muted',text:'No physical WANs reported.'}));
         }
         details.appendChild(summary);details.appendChild(menu);tile.appendChild(details);
+        // The whole KPI card can open the picker with a pointer click, while
+        // the native summary remains keyboard-accessible.
+        tile.addEventListener('click',function(e){
+            if (!details.contains(e.target)) {details.open=!details.open;}
+        });
         return tile;
     };
     Overview.prototype._render = function () {
@@ -812,7 +817,8 @@
             h('p',{class:'ov-chart-foot',text:
                 'RX throughput from recorded counter intervals. Click a series to focus or restore all; zoom to inspect recent measurements. Different traffic layers are not additive.'})
         ]);
-        return panel('WBOND Interface Throughput',content,controls);
+        return panel(validArray((this.topology || {}).bonds).length ?
+            'WBOND Interface Throughput' : 'Interface Throughput',content,controls);
     };
     Overview.prototype._chartInterfaces = function () {
         var topo=this.topology || {}, all=[],seen={};
