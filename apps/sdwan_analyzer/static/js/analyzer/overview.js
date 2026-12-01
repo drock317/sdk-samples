@@ -179,6 +179,8 @@
     function Overview(mount) {
         this.mount = mount; this.token = 0; this.chartToken = 0;
         this.snapshot = null; this.topology = null; this.wbond = null; this.wbondConfig = null; this.dayMeta = null;
+        this.journal = null; this.journalError = null; this.journalHours = 24;
+        this.journalToken = 0;
         this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1;
         this.hiddenKey = null; this.hiddenUids = [];
         this._topologyObserver = null;
@@ -209,6 +211,7 @@
     };
     Overview.prototype.reload = function () {
         var self = this, token = ++this.token;
+        ++this.journalToken; // invalidate any older window-specific request
         this.refresh.disabled = true;
         this.status.hidden = true;
         this.status.textContent = '';
@@ -216,7 +219,9 @@
             A.getJson('api/snapshot'), A.getJson('api/analytics/topology'),
             A.getJson('api/analytics/wbond'),
             A.getJson('api/analytics/overview_meta').catch(function () { return {data: null}; }),
-            A.getJson('api/analytics/wbond_config').catch(function () { return {data: null}; })
+            A.getJson('api/analytics/wbond_config').catch(function () { return {data: null}; }),
+            A.getJson('api/analytics/journal?hours='+this.journalHours+'&limit=30')
+                .catch(function (err) {return {data:null,error:A.describe(err)};})
         ]).then(function (r) {
             if (token !== self.token) { return; }
             self.snapshot = r[0].data || {};
@@ -224,6 +229,7 @@
             self.wbond = r[2].data || {};
             self.dayMeta = r[3].data;
             self.wbondConfig = r[4].data;
+            self.journal = r[5].data; self.journalError = r[5].error || null;
             var key = storageKey(self.snapshot);
             if (self.hiddenKey !== key) { self.hiddenKey = key; self.hiddenUids = safeHidden(key); }
             self._render(); self.loadChart();
@@ -325,12 +331,12 @@
             this._steering(rules, validArray(snap.traffic_classes)),
             this._bond(bonds)
         ]);
-        child(this.bottom, [this._throughputPanel(), this._events(snap)]);
+        child(this.bottom, [this._throughputPanel(), this._events()]);
     };
     Overview.prototype._renderEvents = function () {
-        if (!this.snapshot || !this.eventsHost) { return; }
+        if (!this.eventsHost) { return; }
         U.clear(this.eventsHost);
-        this.eventsHost.appendChild(this._eventsTable(this.snapshot));
+        this.eventsHost.appendChild(this._eventsTable());
     };
     Overview.prototype._topology = function (topo, phys, bonds) {
         var self = this;
@@ -744,45 +750,103 @@
                 'Only connected topology members with uniquely associated SWANS measurements are listed.'})
         ]);
     };
-    Overview.prototype._events = function (snap) {
-        this.eventsHost = h('div');
-        this.eventsHost.appendChild(this._eventsTable(snap));
-        return panel('Recent Changes & Events',this.eventsHost);
+    Overview.prototype._events = function () {
+        var self=this;
+        this.eventsHost=h('div',{class:'ov-journal-host','aria-live':'polite'});
+        var options=h('select',{class:'form-select ov-journal-window',
+            'aria-label':'Recent journal history window'});
+        [{v:'1',label:'1h'},{v:'6',label:'6h'},{v:'24',label:'24h'}].forEach(function(opt){
+            options.appendChild(h('option',{value:opt.v,text:opt.label}));
+        });
+        options.value=String(this.journalHours);
+        options.addEventListener('change',function(){
+            self.journalHours=Number(options.value);
+            self._loadJournal();
+        });
+        var controls=h('div',{class:'ov-journal-controls'},[
+            h('label',{text:'History window'}),options]);
+        this._renderEvents();
+        return panel('Recent Changes & Events',this.eventsHost,controls);
     };
-    Overview.prototype._eventsTable = function (snap) {
-        var events = validArray((snap.traffic_steering || {}).events).filter(function (e) {
-            return number(e.epoch) !== null;
-        }).sort(function (a,b) {return b.epoch - a.epoch;});
-        var table = h('table',{class:'ov-table'}), header = h('tr');
-        ['Time','Rule','Observed change'].forEach(function (v) {header.appendChild(h('th',{text:v}));});
+    Overview.prototype._loadJournal = function () {
+        var self=this, token=++this.journalToken;
+        this.journal=null;this.journalError=null;this._renderEvents();
+        A.getJson('api/analytics/journal?hours='+this.journalHours+'&limit=30')
+            .then(function(response){
+                if(token!==self.journalToken)return;
+                self.journal=response.data;self._renderEvents();
+            }).catch(function(err){
+                if(token!==self.journalToken)return;
+                self.journalError=A.describe(err);self._renderEvents();
+            });
+    };
+    Overview.prototype._eventsTable = function () {
+        var j=this.journal;
+        if (!j) {
+            return h('p',{class:'ov-muted',text:this.journalError?
+                'Historical journal unavailable: '+this.journalError:
+                'Loading recorded changes and events…'});
+        }
+        var entries=validArray(j.entries).filter(function(e){
+            return number(e.timestamp)!==null;
+        });
+        var table=h('table',{class:'ov-table ov-journal-table'}),
+            header=h('tr');
+        ['Time','Source','Subject','Observed change'].forEach(function(v){
+            header.appendChild(h('th',{text:v}));
+        });
         table.appendChild(h('thead',{},[header]));
-        var body = h('tbody');
-        events.slice(0,5).forEach(function (e) {
-            var from = wanRef(e.wan_from_identity,e.wan_from);
-            var to = wanRef(e.wan_to_identity,e.wan_to);
-            var reason = String(e.reason || '');
-            var registered = /^register policy\b/i.test(reason);
-            var change = registered ? 'Policy registered' :
-                (e.wan_from && e.wan_to ? (e.wan_from === e.wan_to ?
-                    'Path reaffirmed — ' + txt(to) : txt(from) + ' → ' + txt(to)) :
-                (!e.wan_from && e.wan_to ? 'Path selected — ' + txt(to) :
-                 (e.wan_from && !e.wan_to ? 'Path cleared — ' + txt(from) :
-                  'Steering event')));
-            var row = h('tr',{},[cell(clock12(e.epoch, true)),cell(e.steering_rule),cell(change,'ov-wrap')]);
-            var extra = [['NCOS reason', e.reason],['Flows moved', e.total_flows_moved]];
-            if (extra.some(function (x) {return x[1] !== undefined && x[1] !== null && x[1] !== '';})) {
-                var anchor = h('span',{class:'ov-popover-wrap'});
-                var btn = h('button',{type:'button',class:'ov-iconbtn',text:'i','aria-label':'Event details'});
-                var pop = makePopover('Steering event details',extra);
-                anchor.appendChild(btn);anchor.appendChild(pop);attachPopover(btn,pop);
-                row.lastChild.appendChild(document.createTextNode(' '));row.lastChild.appendChild(anchor);
+        var body=h('tbody');
+        function readable(val) {
+            if (val===null||val===undefined||val==='')return null;
+            if(typeof val==='object') {
+                try {return JSON.stringify(val).slice(0,280);}catch(_){return '[structured detail]';}
             }
+            return String(val).slice(0,280);
+        }
+        entries.forEach(function(e){
+            var row=h('tr',{},[
+                cell(clock12(e.timestamp,true)),cell(e.source),
+                cell(e.subject),cell(e.summary,'ov-wrap')
+            ]);
+            var details=e.details||{},rows=[
+                ['Source',e.source],['Time basis',e.time_semantics==='ncos_event_time'?
+                    'NCOS event timestamp':'Detected between observations'],
+                ['Observed interval start',number(details.previous_observed_ts)!==null?
+                    time(details.previous_observed_ts):null],
+                ['Detected at',number(details.detected_ts)!==null?
+                    time(details.detected_ts):null],
+                ['NCOS reason',details.reason],['Previous',readable(details.previous)],
+                ['Current',readable(details.current)],['From WAN',details.from],
+                ['To WAN',details.to],['Flows moved',details.flows_moved],
+                ['Interface',details.uid||details.member_uid||details.bond_interface],
+                ['Definition field',details.field],['Definition version',
+                    details.to_version],['Derived from',details.derived_from],
+                ['Across collection gap',details.across_gap===true?'Yes':null]
+            ];
+            var wrap=h('span',{class:'ov-popover-wrap'});
+            var button=h('button',{type:'button',class:'ov-iconbtn',text:'i',
+                'aria-label':'Journal entry details'});
+            var pop=makePopover('Recorded event details',rows,
+                'NCOS event times are reported; observed changes are not exact event times.');
+            wrap.appendChild(button);wrap.appendChild(pop);
+            row.lastChild.appendChild(document.createTextNode(' '));
+            row.lastChild.appendChild(wrap);attachPopover(button,pop);
             body.appendChild(row);
         });
-        if (!events.length) {body.appendChild(h('tr',{},[h('td',{colspan:'3',text:'No timestamped steering events in the latest router event cache.'})]));}
+        if (!entries.length){
+            body.appendChild(h('tr',{},[h('td',{colspan:'4',
+                text:'No recorded changes or events found in the selected window.'})]));
+        }
         table.appendChild(body);
-        return h('div',{class:'ov-table-wrap'},[table,
-            h('p',{class:'ov-muted',text:'Latest timestamped events reported by NCOS; the router may retain only a limited recent-event cache.'})]);
+        var windowInfo=j.window||{},partial=!!j.coverage_partial;
+        var note='Read-only journal from stored observations and steering definition versions. '+
+            'NCOS events retain reported times; state/configuration changes are detected between observations.';
+        if(partial)note+=' History scan was partial; newer records may not be included.';
+        if(j.events_truncated)note+=' Showing the most recent 30 journal entries.';
+        return h('div',{class:'ov-journal'},[
+            h('div',{class:'ov-journal-list ov-table-wrap'},[table]),
+            h('p',{class:'ov-muted',text:note})]);
     };
     Overview.prototype._throughputPanel = function () {
         var self=this;
