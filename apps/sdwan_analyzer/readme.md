@@ -1060,3 +1060,39 @@ counter delta/rate library (v0.5.0, library only).
 - Device validation catalog (captive-modem model naming) for friendly names.
 - The production UI and the template design system (`static/`), pending the
   approved design artboards.
+
+## Recent Changes & Events journal (pending v1.0.10 validation build)
+
+The Overview journal now reads `GET /api/analytics/journal?hours=24&limit=30`.
+Allowed `hours`: 1, 6 or 24; `limit`: 1–30. This is a bounded,
+**read-only** history view. It does not trigger NCOS collection and does not
+change or reset the device's existing telemetry cadence.
+
+Sources are labelled rather than presented as identical event types:
+
+- **NCOS**: deduplicated `steering_events[]` already persisted in observation
+  history. The timestamp is the native NCOS event epoch, not the time the
+  analyzer later collected the event cache. Repeated polls do not generate
+  duplicate entries.
+- **Observed**: connectivity transitions of physical WANs, SD-WAN overlays,
+  and WBOND interfaces, plus changes to WBOND member attachment status, when
+  two successful readings disagree. First sightings, missing/unknown reads and
+  ordinary bandwidth/flow-gauge fluctuations do not create events.
+- **Observed definition**: differences between retained
+  `steering_rule_defs` versions, using the existing
+  `/api/analytics/steering/changes` foundation. These record observed
+  effective-rule changes, *not* proof of an administrator edit.
+
+The journal sorts by event/detection timestamp (most recent first), retains
+a bounded set of entries, and reports the scan window, caps, and incomplete
+coverage. History scans use the existing 1,500-observation/8-MiB engineering
+limits; a busy 24-hour recording may exceed that limit and is explicitly
+marked partial rather than claiming complete coverage. It does not manufacture
+missing events or backfill old NCOS events into a newer timestamp.
+
+The Overview shows source, subject, summary and a details tooltip, with its
+own 1/6/24-hour selector. The previous five-row latest-snapshot NCOS event
+cache display is no longer its data source. Absence of journal entries means
+no supported recorded changes were found in the scanned window, not that the
+router experienced no change of any kind.
+
