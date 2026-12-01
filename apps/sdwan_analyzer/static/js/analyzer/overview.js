@@ -203,8 +203,8 @@
             h('div', {class: 'ov-toolbar-right'}, [this.refresh])]);
         this.stats = h('div', {class: 'ov-summary'});
         this.topSection = h('div', {class: 'ov-top-section'});
-        this.main = h('div', {class: 'ov-row-main'});
-        this.bottom = h('div', {class: 'ov-bottom'});
+        this.main = h('div', {class: 'ov-analysis-columns'});
+        this.bottom = h('div', {class: 'ov-legacy-bottom', hidden:true});
         this.status = h('p', {class: 'ov-error', 'aria-live': 'polite', hidden: true});
         this.mount.classList.add('sa-overview');
         child(this.mount, [this.toolbar, this.status, this.stats, this.topSection, this.main, this.bottom]);
@@ -323,10 +323,14 @@
         // number of runtime members, not the height of unrelated widgets.
         child(this.topSection, [this._topology(topo, phys, bonds)]);
         child(this.main, [
-            this._steering(rules, validArray(snap.traffic_classes)),
-            this._bond(bonds)
+            h('div',{class:'ov-analysis-stack'},[
+                this._steering(rules,validArray(snap.traffic_classes)),
+                this._throughputPanel()
+            ]),
+            h('div',{class:'ov-analysis-stack'},[
+                this._bond(bonds),this._events()
+            ])
         ]);
-        child(this.bottom, [this._throughputPanel(), this._events()]);
     };
     Overview.prototype._renderEvents = function () {
         if (!this.eventsHost) { return; }
@@ -893,8 +897,7 @@
             h('p',{class:'ov-chart-foot',text:
                 'RX throughput from recorded counter intervals. Click a series to focus or restore all; zoom to inspect recent measurements. Different traffic layers are not additive.'})
         ]);
-        return panel(validArray((this.topology || {}).bonds).length ?
-            'WBOND Interface Throughput' : 'Interface Throughput',content,controls);
+        return panel('Interface Throughput',content,controls);
     };
     Overview.prototype._chartInterfaces = function () {
         var topo=this.topology || {}, all=[],seen={};
