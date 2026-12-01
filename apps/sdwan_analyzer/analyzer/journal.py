@@ -51,6 +51,7 @@ class Journal(object):
         self._wan_prev = {}
         self._bond_prev = {}
         self._member_prev = {}
+        self.latest_ncos_event = None
 
     def _add(self, entry, key):
         ts = entry.get('timestamp')
@@ -70,31 +71,7 @@ class Journal(object):
         ts = obs.get('collected_ts')
         if not _valid_ts(ts):
             return
-        for ev in obs.get('steering_events') or []:
-            if not isinstance(ev, dict):
-                continue
-            native = ev.get('metric_ts')
-            if not _valid_ts(native):
-                continue
-            name = _value(ev.get('steering_rule')) or 'Unnamed rule'
-            before = _value(ev.get('wan_from'))
-            after = _value(ev.get('wan_to'))
-            reason = _value(ev.get('reason'))
-            label = ('Steering path: {} → {}'.format(
-                before or 'None', after or 'None')
-                if before != after else 'Steering event reported')
-            if reason and reason.lower().startswith('register policy'):
-                label = 'Policy registered'
-            key = ('ncos', name, native, reason,
-                   ev.get('wan_from_uid'), ev.get('wan_to_uid'))
-            self._add({
-                'timestamp': native, 'detected_ts': ts,
-                'kind': 'steering_event', 'source': 'NCOS',
-                'subject': name, 'summary': label,
-                'details': {'reason': reason, 'from': before, 'to': after,
-                            'flows_moved': ev.get('total_flows_moved'),
-                            'reported_at': native, 'collected_at': ts},
-                'time_semantics': 'ncos_event_time'}, key)
+        self._add_steering_events(obs.get('steering_events'), ts, 'metric_ts')
 
         wan = obs.get('wan')
         if isinstance(wan, dict) and isinstance(wan.get('paths'), list):
@@ -143,6 +120,50 @@ class Journal(object):
                             state, ts, 'Attachment: {} → {}'.format(old[0], state),
                             {'bond_interface': iface, 'member_uid': mid})
                     self._member_prev[key] = (state, ts)
+
+    def _add_steering_events(self, events, collected_ts, timestamp_field):
+        """Merge raw latest-cache and compact stored NCOS events by native epoch.
+
+        The old snapshot contains `epoch` and stored compact observations
+        contain `metric_ts`. Both refer to the same original NCOS event
+        time; never substitute the collection time for the event timestamp.
+        """
+        for ev in events or []:
+            if not isinstance(ev, dict):
+                continue
+            native = ev.get(timestamp_field)
+            if not _valid_ts(native):
+                continue
+            name = _value(ev.get('steering_rule')) or 'Unnamed rule'
+            before = _value(ev.get('wan_from'))
+            after = _value(ev.get('wan_to'))
+            reason = _value(ev.get('reason'))
+            label = ('Steering path: {} → {}'.format(
+                before or 'None', after or 'None')
+                if before != after else 'Steering event reported')
+            if reason and reason.lower().startswith('register policy'):
+                label = 'Policy registered'
+            entry = {
+                'timestamp': native, 'detected_ts': collected_ts,
+                'kind': 'steering_event', 'source': 'NCOS',
+                'subject': name, 'summary': label,
+                'details': {'reason': reason, 'from': before, 'to': after,
+                            'flows_moved': ev.get('total_flows_moved'),
+                            'reported_at': native, 'collected_at': collected_ts},
+                'time_semantics': 'ncos_event_time'}
+            key = ('ncos', name, native, reason,
+                   ev.get('wan_from_uid'), ev.get('wan_to_uid'))
+            if self.latest_ncos_event is None or native > self.latest_ncos_event['timestamp']:
+                self.latest_ncos_event = entry
+            self._add(entry, key)
+
+    def add_current_events(self, events, collected_ts):
+        """Include latest cached NCOS events without polling the router.
+
+        Also expose the most recent event (even when older than this window)
+        as explicitly *out-of-window* context, never as a recent change.
+        """
+        self._add_steering_events(events, collected_ts, 'epoch')
 
     def _transition(self, kind, subject, before, after, ts, summary, extra):
         gap = ts - before[1]
@@ -196,6 +217,9 @@ class Journal(object):
             'entries': items[:limit],
             'count_returned': min(limit, len(items)),
             'events_truncated': len(items) > limit or self._discarded > 0,
+            'last_ncos_event': (
+                self.latest_ncos_event if self.latest_ncos_event and
+                self.latest_ncos_event['timestamp'] < self.start_ts else None),
             'coverage_partial': bool(scan.get('truncated') or
                                      scan.get('skipped_lines')),
             'notes': [
