@@ -344,30 +344,47 @@
                 h('div', {}, [
                     h('strong', {text:txt(first.display_name, 'Bonded WAN')}),
                     h('span', {class:'ov-health ov-health-' + health.kind, text:health.text})])]);
+            // Only expose values actually reported by topology/WBOND runtime.
+            // The NCX network's user-defined NCM name has not been verified
+            // as available on this interface; do not infer or display one.
+            var runtime = validArray((this.wbond || {}).bonds).filter(function (v) {
+                return v.iface === first.iface;
+            })[0] || {};
+            var obs = runtime.observed || first.observed || {};
+            var rows = [['Bond interface', first.iface],
+                ['Link state', obs.link_state],
+                ['Bonding mode', obs.bonding_mode],
+                ['Reported members', obs.reported_member_count],
+                ['Listed members', obs.listed_member_count],
+                ['Resolved members', obs.resolved_member_count],
+                ['Download flows', obs.total_download_flows],
+                ['Upload flows', obs.total_upload_flows]];
             if (health.kind === 'degraded' || health.kind === 'down') {
-                var wrap = h('span', {class:'ov-popover-wrap'});
-                var b = h('button', {class:'ov-iconbtn', type:'button', text:'i',
-                    'aria-label':'Why is WBOND ' + health.text + '?'});
-                var rows = [['Condition',health.reason]];
+                rows.push(['Health condition',health.reason]);
                 (health.affected || []).forEach(function (m) {
-                    var ref = m.physical || {}, p = validArray(topo.physical).concat(validArray(topo.hidden_physical))
+                    var ref = m.physical || {}, p = validArray(topo.physical)
+                        .concat(validArray(topo.hidden_physical))
                         .filter(function (x) {return x.uid === ref.uid;})[0];
-                    rows.push(['Affected member', p ? p.display_name : txt(m.reported_intf_name,'Unresolved interface')]);
-                    rows.push(['Reported attachment', (m.observed || {}).link_attach_state]);
-                    rows.push(['Reported link', (m.observed || {}).link_state]);
-                    if ((m.observed || {}).has_loss === true) { rows.push(['Member loss', 'Reported by NCOS']); }
+                    rows.push(['Affected member',p ? p.display_name :
+                        txt(m.reported_intf_name,'Unresolved interface')]);
                 });
-                var pop = makePopover('WBOND ' + health.text, rows,
-                    'Based on NCOS-reported link and member attachment state.');
-                wrap.appendChild(b); wrap.appendChild(pop); bondNode.appendChild(wrap);
+            }
+            if (rows.some(function (r) {return r[1] !== null &&
+                r[1] !== undefined && r[1] !== '';})) {
+                var wrap = h('span',{class:'ov-popover-wrap'});
+                var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
+                    'aria-label':'Reported Bonded WAN details'});
+                var pop = makePopover('Bonded WAN details',rows,
+                    'Router-reported runtime information. No NCM/NCX display name is inferred.');
+                wrap.appendChild(b);wrap.appendChild(pop);bondNode.appendChild(wrap);
                 attachPopover(b,pop);
             }
             flow.appendChild(bondNode);
         }
         var members = h('div', {class:'ov-member-list'});
-        var visible = first ? validArray(first.members).filter(function (m) {
-            return !m.physical || (this.hiddenUids || []).indexOf(m.physical.uid) === -1;
-        }, this) : phys;
+        // Active runtime members remain in topology regardless of KPI tile
+        // visibility preferences. Keep degraded/down attachments visible too.
+        var visible = first ? validArray(first.members) : phys;
         function memberOrder(m) {
             var ref = first ? (m.physical || {}) : {uid:m.uid};
             var path = validArray(topo.physical).filter(function (p) {return p.uid === ref.uid;})[0];
@@ -410,6 +427,8 @@
                 wrap]));
         });
         flow.appendChild(members); container.appendChild(flow);
+        container.appendChild(this._paths(phys, validArray(topo.overlays),
+            (this.snapshot || {}).swans, first));
         // Draw continuous, rounded paths from actual card positions, not CSS arrows.
         this._connectTopology(flow, router, bondNode, members);
         if (validArray(topo.unresolved).length) {
@@ -666,34 +685,58 @@
         }
         return panel('WBOND Snapshot',content);
     };
-    Overview.prototype._paths = function (phys, overlays, swans) {
-        var self = this, swanById = {};
+    Overview.prototype._paths = function (phys, overlays, swans, bond) {
+        var swanById = {};
         validArray(swans && swans.paths).forEach(function (p) { swanById[p.uid] = p; });
-        var table = h('table', {class:'ov-table'}), head = h('tr');
-        ['Path','State','SWANS latency','SWANS jitter','Measurement','Overview'].forEach(function (t) {
-            head.appendChild(h('th', {text:t}));
+        var table = h('table',{class:'ov-table ov-path-table'}), head=h('tr');
+        ['Path','State','SWANS latency','SWANS jitter','Measurement'].forEach(function (t) {
+            head.appendChild(h('th',{text:t}));
         });
         table.appendChild(h('thead',{},[head]));
-        var body = h('tbody');
-        var all = validArray((this.topology || {}).physical);
-        all.forEach(function (p) {
-            var assoc = overlays.filter(function (o) {return (o.underlay || {}).state === 'resolved' && (o.underlay || {}).uid === p.uid;});
-            var ms = assoc.map(function (o) {return swanById[o.uid];}).filter(Boolean);
-            var q = ms.length === 1 ? ms[0] : null, shown = self.hiddenUids.indexOf(p.uid) === -1;
-            var checkbox = h('input', {type:'checkbox','aria-label':'Show '+p.display_name+' on Overview'});
-            checkbox.checked = shown;
-            checkbox.addEventListener('change', function () {self._setWanVisible(p.uid,checkbox.checked);});
-            var values = [cell(p.display_name || p.uid),cell(pathState(p),'ov-wrap'),
-                cell(q && number(q.latency_ms) !== null ? q.latency_ms+' ms' : '—'),
-                cell(q && number(q.jitter_ms) !== null ? q.jitter_ms+' ms' : '—'),
-                cell(q ? time(q.epoch) : ms.length > 1 ? 'Multiple overlay samples' : 'Not available'),
-                h('td',{},[h('label',{class:'ov-visibility-toggle'},[checkbox,h('span',{text:shown?'Shown':'Hidden'})])])];
-            body.appendChild(h('tr', {class:shown?'':'ov-hidden-wan'}, values));
+        var body=h('tbody'), allowed={};
+        if (bond) {
+            validArray(bond.members).forEach(function (m) {
+                if ((m.physical || {}).state === 'resolved' && m.physical.uid) {
+                    allowed[m.physical.uid]=true;
+                }
+            });
+        } else {
+            phys.forEach(function (p) {allowed[p.uid]=true;});
+        }
+        var count=0;
+        phys.forEach(function (p) {
+            if (!allowed[p.uid] || maybeStatus(p.observed) !== 'connected') {return;}
+            var assoc=overlays.filter(function (o) {
+                return (o.underlay || {}).state==='resolved' &&
+                    (o.underlay || {}).uid===p.uid;
+            });
+            var measurements=assoc.map(function (o) {return swanById[o.uid];}).filter(Boolean);
+            // Only unambiguous, timestamped, measured SWANS paths qualify.
+            // A disconnected Ethernet interface must not appear just because
+            // its historical byte counter continues incrementing.
+            var q=measurements.length===1?measurements[0]:null;
+            if (!q || number(q.epoch)===null ||
+                (number(q.latency_ms)===null && number(q.jitter_ms)===null)) {return;}
+            count+=1;
+            body.appendChild(h('tr',{},[
+                cell(p.display_name || p.uid),
+                cell(pathState(p),'ov-wrap'),
+                cell(number(q.latency_ms)!==null?q.latency_ms+' ms':'—'),
+                cell(number(q.jitter_ms)!==null?q.jitter_ms+' ms':'—'),
+                cell(time(q.epoch))
+            ]));
         });
-        if (!all.length) {body.appendChild(h('tr',{},[h('td',{colspan:'6',text:'No physical WANs reported.'})]));}
+        if (!count) {
+            body.appendChild(h('tr',{},[h('td',{colspan:'5',
+                text:'No connected topology members with active SWANS measurements.'})]));
+        }
         table.appendChild(body);
-        return panel('WAN / Path Status', h('div',{class:'ov-table-wrap'},[table,
-            h('p',{class:'ov-muted',text:'Overview visibility is local to this browser and router; hidden interfaces remain available to telemetry and analysis. SWANS metrics are displayed only for unambiguous overlay associations.'})]));
+        return h('div',{class:'ov-topology-status'},[
+            h('h3',{class:'ov-subheading',text:'WAN / Path Status'}),
+            h('div',{class:'ov-table-wrap'},[table]),
+            h('p',{class:'ov-muted',text:
+                'Only connected topology members with uniquely associated SWANS measurements are listed.'})
+        ]);
     };
     Overview.prototype._events = function (snap) {
         this.eventsHost = h('div');
