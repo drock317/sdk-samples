@@ -799,10 +799,27 @@
             }
             return String(val).slice(0,280);
         }
+        // Resolve current WAN names for legibility, but keep historical UIDs
+        // as fallback: an identity observed in the past might no longer exist.
+        var names={}, topology=this.topology||{};
+        validArray(topology.physical).concat(validArray(topology.overlays))
+            .forEach(function(p){
+                if(p.uid && p.display_name){names[p.uid]=p.display_name;}
+            });
+        validArray(topology.bonds).forEach(function(bond){
+            if(bond.iface){names[bond.iface]=bond.display_name||'Bonded WAN';}
+            validArray(bond.members).forEach(function(m){
+                var id=(m.physical||{}).uid||m.member_uid;
+                if(id && m.physical_display_name && !names[id]){
+                    names[id]=m.physical_display_name;
+                }
+            });
+        });
         entries.forEach(function(e){
+            var subject=names[e.subject] || e.subject;
             var row=h('tr',{},[
                 cell(clock12(e.timestamp,true)),cell(e.source),
-                cell(e.subject),cell(e.summary,'ov-wrap')
+                cell(subject),cell(e.summary,'ov-wrap')
             ]);
             var details=e.details||{},rows=[
                 ['Source',e.source],['Time basis',e.time_semantics==='ncos_event_time'?
