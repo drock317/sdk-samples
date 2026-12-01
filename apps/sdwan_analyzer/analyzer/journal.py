@@ -1,0 +1,202 @@
+"""Read-only Recent Changes & Events reducer over persisted observations.
+
+All events are evidence-labelled. NCOS steering events carry their native epoch;
+WAN and WBOND transitions describe differences between successful observations,
+not the exact moment of a network change. No router polling or writes.
+Python 3.8 compatible; bounded memory and per-request scans owned by service.
+"""
+from collections import deque
+
+MAX_JOURNAL_EVENTS = 150
+MAX_RESPONSE_EVENTS = 30
+WINDOW_S = 86400
+MAX_TRANSITION_GAP_S = 7200
+
+CHANGE_LABELS = {
+    'rule_added': 'Steering rule appeared',
+    'rule_removed': 'Steering rule disappeared',
+    'rule_priority_changed': 'Rule priority changed',
+    'wan_selector_changed': 'WAN selector changed',
+    'wan_selector_priority_changed': 'WAN selector priority changed',
+    'traffic_class_changed': 'Traffic class changed',
+    'destination_criterion_added': 'Destination criterion added',
+    'destination_criterion_removed': 'Destination criterion removed',
+    'algorithm_changed': 'Steering algorithm changed',
+    'failover_changed': 'Failover setting changed',
+    'reset_existing_flow_changed': 'Reset-existing-flow setting changed',
+    'source_lans_changed': 'Source LANs changed',
+    'excluded_lans_changed': 'Excluded LANs changed',
+    'compiled_child_count_changed': 'Compiled rule branches changed',
+    'definition_changed': 'Steering definition changed',
+    'definition_field_changed': 'Steering definition field changed',
+}
+
+
+def _valid_ts(v):
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and v == v and v > 0)
+
+
+def _value(v):
+    return str(v)[:128] if v is not None else None
+
+
+class Journal(object):
+    """One sink for the bounded history scan; no full observations retained."""
+
+    def __init__(self, start_ts, end_ts):
+        self.start_ts = start_ts
+        self.end_ts = end_ts
+        self._events = deque(maxlen=MAX_JOURNAL_EVENTS)
+        self._seen = set()
+        self._wan_prev = {}
+        self._bond_prev = {}
+        self._member_prev = {}
+
+    def _add(self, entry, key):
+        ts = entry.get('timestamp')
+        if not _valid_ts(ts) or not self.start_ts <= ts <= self.end_ts:
+            return
+        if key in self._seen:
+            return
+        self._seen.add(key)
+        self._events.append(entry)
+
+    def add(self, obs):
+        ts = obs.get('collected_ts')
+        if not _valid_ts(ts):
+            return
+        for ev in obs.get('steering_events') or []:
+            if not isinstance(ev, dict):
+                continue
+            native = ev.get('metric_ts')
+            if not _valid_ts(native):
+                continue
+            name = _value(ev.get('steering_rule')) or 'Unnamed rule'
+            before = _value(ev.get('wan_from'))
+            after = _value(ev.get('wan_to'))
+            reason = _value(ev.get('reason'))
+            label = ('Steering path: {} → {}'.format(
+                before or 'None', after or 'None')
+                if before != after else 'Steering event reported')
+            if reason and reason.lower().startswith('register policy'):
+                label = 'Policy registered'
+            key = ('ncos', name, native, reason,
+                   ev.get('wan_from_uid'), ev.get('wan_to_uid'))
+            self._add({
+                'timestamp': native, 'detected_ts': ts,
+                'kind': 'steering_event', 'source': 'NCOS',
+                'subject': name, 'summary': label,
+                'details': {'reason': reason, 'from': before, 'to': after,
+                            'flows_moved': ev.get('total_flows_moved'),
+                            'reported_at': native, 'collected_at': ts},
+                'time_semantics': 'ncos_event_time'}, key)
+
+        wan = obs.get('wan')
+        if isinstance(wan, dict) and isinstance(wan.get('paths'), list):
+            for rec in wan['paths']:
+                if not isinstance(rec, dict):
+                    continue
+                uid = rec.get('uid')
+                cls = rec.get('object_class')
+                state = rec.get('connection_state')
+                if not uid or not state or state == 'unknown':
+                    continue
+                if cls not in ('physical', 'sdwan', 'wbond'):
+                    continue
+                old = self._wan_prev.get(uid)
+                if old and old[0] != state:
+                    self._transition('wan_state', uid, old, state, ts,
+                                     'WAN state: {} → {}'.format(old[0], state),
+                                     {'uid': uid, 'object_class': cls})
+                self._wan_prev[uid] = (state, ts)
+
+        bonds = obs.get('wbond')
+        if isinstance(bonds, list):
+            for bond in bonds:
+                if not isinstance(bond, dict) or not bond.get('iface'):
+                    continue
+                iface = bond['iface']
+                state = bond.get('link_state')
+                if state and state != 'unknown':
+                    old = self._bond_prev.get(iface)
+                    if old and old[0] != state:
+                        self._transition('bond_state', iface, old, state, ts,
+                            'Bond link: {} → {}'.format(old[0], state),
+                            {'bond_interface': iface})
+                    self._bond_prev[iface] = (state, ts)
+                for member in bond.get('members') or []:
+                    if not isinstance(member, dict):
+                        continue
+                    mid = member.get('member_uid') or member.get('tunnel_iface')
+                    state = member.get('attach_state')
+                    if not mid or not state or state == 'unknown':
+                        continue
+                    key = (iface, mid)
+                    old = self._member_prev.get(key)
+                    if old and old[0] != state:
+                        self._transition('bond_member', _value(mid), old,
+                            state, ts, 'Attachment: {} → {}'.format(old[0], state),
+                            {'bond_interface': iface, 'member_uid': mid})
+                    self._member_prev[key] = (state, ts)
+
+    def _transition(self, kind, subject, before, after, ts, summary, extra):
+        gap = ts - before[1]
+        if gap <= 0:
+            return
+        details = dict(extra)
+        details.update({'previous': before[0], 'current': after,
+                        'previous_observed_ts': before[1],
+                        'detected_ts': ts, 'gap_s': gap,
+                        'across_gap': gap > MAX_TRANSITION_GAP_S})
+        self._add({
+            'timestamp': ts, 'kind': kind, 'source': 'Observed',
+            'subject': _value(subject), 'summary': summary,
+            'details': details,
+            'time_semantics': 'between_observations'
+        }, (kind, subject, before[0], after, ts))
+
+    def merge_definition_changes(self, response):
+        for transition in response.get('transitions') or []:
+            ts = transition.get('detected_ts')
+            if not _valid_ts(ts):
+                continue
+            for idx, ev in enumerate(transition.get('events') or []):
+                kind = ev.get('change_type') or 'definition_changed'
+                name = _value(ev.get('rule_name')) or 'Steering definition'
+                self._add({
+                    'timestamp': ts, 'kind': 'definition_change',
+                    'source': 'Observed definition',
+                    'subject': name,
+                    'summary': CHANGE_LABELS.get(kind, kind.replace('_', ' ')),
+                    'time_semantics': 'between_observations',
+                    'details': {
+                        'change_type': kind, 'field': ev.get('field'),
+                        'previous': ev.get('previous'),
+                        'current': ev.get('current'),
+                        'previous_observed_ts': ev.get('previous_observed_ts'),
+                        'detected_ts': ts,
+                        'derived_from': ev.get('derived_from'),
+                        'identity_confidence': ev.get('identity_confidence'),
+                        'from_version': ev.get('from_version'),
+                        'to_version': ev.get('to_version')}
+                }, ('def', ev.get('from_version'), ev.get('to_version'),
+                    kind, ev.get('rule_key'), idx))
+
+    def result(self, scan, limit=MAX_RESPONSE_EVENTS):
+        # Most recent first. Same-timestamp items retain original source order.
+        items = sorted(self._events, key=lambda e: e['timestamp'], reverse=True)
+        return {
+            'schema_version': 1,
+            'window': scan,
+            'entries': items[:limit],
+            'count_returned': min(limit, len(items)),
+            'events_truncated': len(items) > limit,
+            'coverage_partial': bool(scan.get('truncated') or
+                                     scan.get('skipped_lines')),
+            'notes': [
+                'NCOS events retain the native event epoch; collection may occur later.',
+                'Observed state and definition changes occurred between successful observations, not at an exact instant.',
+                'Only stored records inside the scanned history window are used; the scan is bounded.',
+            ],
+        }
