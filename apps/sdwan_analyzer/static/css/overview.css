@@ -233,3 +233,11 @@
   .ov-weight-metric {display:grid;gap:.2rem;}
   .ov-weight-column-head {font-size:.61rem;}
 }
+
+/* v1.0.8: latest-state Overview; the time window belongs to its history preview. */
+.ov-history-controls {display:inline-flex;align-items:center;gap:.45rem;font-size:.75rem;font-weight:600;}
+.ov-history-controls label {white-space:nowrap;}
+.ov-history-controls .form-select {font-size:.77rem;min-width:4.8rem;width:4.8rem;padding:.38rem .45rem;}
+@media(max-width:650px) {
+  .ov-history-controls {flex-wrap:wrap;justify-content:flex-end;}
+}
