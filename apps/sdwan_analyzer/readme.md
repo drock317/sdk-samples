@@ -1091,7 +1091,9 @@ marked partial rather than claiming complete coverage. It does not manufacture
 missing events or backfill old NCOS events into a newer timestamp.
 
 The Overview shows source, subject, summary and a details tooltip, with its
-own 1/6/24-hour selector. The previous five-row latest-snapshot NCOS event
+own 1/6/24-hour selector (6-hour default). The journal loads independently
+of the current-state widgets so a historical scan cannot delay the main
+Overview rendering. The previous five-row latest-snapshot NCOS event
 cache display is no longer its data source. Absence of journal entries means
 no supported recorded changes were found in the scanned window, not that the
 router experienced no change of any kind.
