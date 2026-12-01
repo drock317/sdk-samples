@@ -1295,7 +1295,11 @@ class AnalyzerService(object):
         scan = self._scan_history(start, now, (reducer,))
         # Definition changes are already versioned and can be recovered
         # without duplicating a raw steering_rules read or extra NCOS I/O.
-        _, raw, _ = self._view_inputs()
+        snap, raw, _ = self._view_inputs()
+        # Snapshot events are the existing router-reported cache. They were
+        # already collected by our schedule; this performs no NCOS request.
+        cached = ((snap or {}).get('traffic_steering') or {}).get('events') or []
+        reducer.add_current_events(cached, (snap or {}).get('timestamp'))
         changes = foundation.steering_changes_view(
             self._config_store, self._defs_tracker, raw, 'limit=50')
         reducer.merge_definition_changes(changes)
