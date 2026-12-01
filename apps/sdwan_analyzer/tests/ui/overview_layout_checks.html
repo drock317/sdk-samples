@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Overview layout contract</title></head>
+<body><div id="fixture"></div><pre id="out">RUNNING</pre>
+<script src="../../static/js/analyzer/api.js"></script>
+<script src="../../static/js/analyzer/format.js"></script>
+<script src="../../static/js/analyzer/series.js"></script>
+<script src="../../static/js/analyzer/ui.js"></script>
+<script src="../../static/js/analyzer/overview.js"></script>
+<script>
+(function(){
+    var lines=[];
+    function check(ok,msg){lines.push((ok?'PASS: ':'FAIL: ')+msg);}
+    try {
+        var t=1796140000;
+        function phys(uid,name,connected){
+            return {uid:uid,display_name:name,kind:uid==='ethernet-wan'?'ethernet':'cellular',
+                observed:{connection_state:connected?'connected':'disconnected'}};
+        }
+        var physical=[phys('ethernet-wan','Ethernet WAN',false),
+            phys('mdm-a','AT&T SIM1',true),phys('mdm-b','T-Mobile SIM2',true)];
+        function member(uid,tunnel){
+            return {tunnel_iface:tunnel,physical:{state:'resolved',uid:uid},
+                observed:{link_attach_state:'attached',link_state:'up'},
+                physical_display_name:uid==='mdm-a'?'AT&T SIM1':'T-Mobile SIM2',
+                config:{configured_weight:50}};
+        }
+        var bond={iface:'gres_wb0-hub0',display_name:'Bonded WAN',
+            wbond_device:{state:'resolved',uid:'wbond-wbond0_hub0'},
+            observed:{link_state:'up',reported_member_count:2},
+            members:[member('mdm-a','gres-a'),member('mdm-b','gres-b')]};
+        var topo={physical:physical,overlays:[
+            {uid:'sdwan-a',underlay:{state:'resolved',uid:'mdm-a'}},
+            {uid:'sdwan-b',underlay:{state:'resolved',uid:'mdm-b'}}],
+            bonds:[bond],unresolved:[],hidden_physical:[]};
+        var snapshot={timestamp:t,system_summary:{router_name:'TEST-R2400'},
+            wan:{identity:{host_model:'R2400-5GF-NA'}},traffic_steering:{logical_rules:[],events:[]},
+            swans:{paths:[{uid:'sdwan-a',epoch:t,latency_ms:15.3,jitter_ms:2.1},
+                {uid:'sdwan-b',epoch:t,latency_ms:40.2,jitter_ms:4.7}]}};
+        var instance=Object.create(window.SdwanOverview.prototype);
+        instance.mount=document.getElementById('fixture');
+        instance.token=0;instance.chartToken=0;instance.range='3600';
+        instance.activeUid=null;instance.series=[];instance.chartZoom=1;
+        instance.hiddenKey='layout_test_only';instance.hiddenUids=[];
+        instance._topologyObserver=null;instance.snapshot=snapshot;
+        instance.topology=topo;instance.wbond={data_state:'fresh',bonds:[bond]};
+        instance.wbondConfig=null;instance.dayMeta={observations_today:3,count_complete:true};
+        instance._build();instance._render();
+        check(instance.stats.children.length===5,'all five KPI tiles preserved');
+        check(instance.topSection.querySelector('.ov-topology')!==null,
+            'full-width topology exists in its own section');
+        check(instance.topSection.querySelector('.ov-topology-status')!==null,
+            'WAN path status is inside topology card');
+        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===2,
+            'SWANS table shows only the two connected, measured members');
+        check(instance.topSection.querySelector('.ov-topology-status').textContent.indexOf('Ethernet WAN')===-1,
+            'disconnected Ethernet is excluded from measured path status');
+        check(instance.main.children.length===2 &&
+            instance.main.textContent.indexOf('Most Active Steering Rules')>=0 &&
+            instance.main.textContent.indexOf('WBOND Snapshot')>=0,
+            'steering and WBOND panels remain unchanged in dedicated row');
+        var choices=instance._chartInterfaces().map(function(x){return x.uid;});
+        check(choices.join(',')==='wbond-wbond0_hub0,mdm-a,mdm-b',
+            'WBOND throughput includes actual members without physical/overlay double counting');
+        var tile=instance.stats.firstChild,details=tile.querySelector('details');
+        details.open=true;
+        var input=tile.querySelector('input[aria-label="Include AT&T SIM1 in the Physical WAN tile"]');
+        input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.stats.firstChild.textContent.indexOf('1 hidden')!==-1 &&
+            instance.stats.firstChild.querySelector('details').open,
+            'KPI count updates and picker remains open after toggling visibility');
+        check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===2 &&
+            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===2,
+            'hiding a KPI entry never removes an active topology member or SWANS measurement');
+        instance.chartFrom=t-3600;instance.chartTo=t;
+        function iv(start,end,rx){
+            return {start:start,end:end,rx:rx,tx:0,rxStatus:'ok',txStatus:'ok'};
+        }
+        instance.series=instance._chartInterfaces().map(function(choice,i){
+            return {uid:choice.uid,label:choice.label,color:choice.color,
+                intervals:[iv(t-120,t-60,1000+i*300),iv(t-60,t,1400+i*300)]};
+        });
+        instance._drawChart(t-3600,t);
+        check(instance.chartHost.querySelector('svg')!==null &&
+            instance.chartLegend.querySelectorAll('button').length===3,
+            'throughput plot and all three series controls attach to the DOM');
+        instance.chartZoomIn.click();
+        check(instance.chartZoom===2 && instance.chartHost.textContent.indexOf('Displayed axis:')>=0,
+            'zoom-in redraws data-aware time axis and retains a coverage notice');
+        instance.chartLegend.querySelectorAll('button')[1].click();
+        check(instance.activeUid==='mdm-a','clicking a member line focuses that real interface');
+    } catch(e) {
+        lines.push('FAIL: unexpected browser exception: '+String(e&&e.stack||e));
+    }
+    document.getElementById('out').textContent=lines.join('\n')+'\nDONE';
+}());
+</script></body></html>
