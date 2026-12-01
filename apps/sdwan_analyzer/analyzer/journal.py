@@ -275,9 +275,14 @@ class Journal(object):
     def result(self, scan, limit=MAX_RESPONSE_EVENTS):
         # Most recent first. Same-timestamp items retain original source order.
         items = sorted(self._events, key=lambda e: e['timestamp'], reverse=True)
+        counts = {}
+        for entry in items:
+            counts[entry['kind']] = counts.get(entry['kind'], 0) + 1
         return {
             'schema_version': 1,
             'window': scan,
+            'event_counts': counts,
+            'recorded_observations': scan.get('observations_scanned', 0),
             'entries': items[:limit],
             'count_returned': min(limit, len(items)),
             'events_truncated': len(items) > limit or self._discarded > 0,
