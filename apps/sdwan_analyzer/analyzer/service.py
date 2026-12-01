@@ -45,6 +45,7 @@ from . import collectors
 from . import durable
 from . import foundation
 from . import inspector
+from . import journal
 from . import normalize
 from . import query
 from . import recording
@@ -1269,6 +1270,38 @@ class AnalyzerService(object):
             window_start=window)
         return query.envelope(res['samples'], res['next_cursor'],
                               res['skipped_lines'])
+
+    def query_journal(self, raw_query=''):
+        """Recent, evidence-labelled changes from stored history and versions.
+
+        No live NCOS calls, mutation, new collector or scheduling changes.
+        Uses the same bounded scanning safeguards as engineering analytics.
+        """
+        q = query.split_query(raw_query, ('hours', 'limit'))
+        hours = 24
+        if 'hours' in q:
+            if q['hours'] not in ('1', '6', '24'):
+                raise query.bad('hours must be 1, 6 or 24')
+            hours = int(q['hours'])
+        limit = journal.MAX_RESPONSE_EVENTS
+        if 'limit' in q:
+            if not q['limit'].isdigit() or not 1 <= int(q['limit']) <= journal.MAX_RESPONSE_EVENTS:
+                raise query.bad('limit must be between 1 and {}'.format(
+                    journal.MAX_RESPONSE_EVENTS))
+            limit = int(q['limit'])
+        now = self._clock()
+        start = now - hours * 3600
+        reducer = journal.Journal(start, now)
+        scan = self._scan_history(start, now, (reducer,))
+        # Definition changes are already versioned and can be recovered
+        # without duplicating a raw steering_rules read or extra NCOS I/O.
+        _, raw, _ = self._view_inputs()
+        changes = foundation.steering_changes_view(
+            self._config_store, self._defs_tracker, raw, 'limit=50')
+        reducer.merge_definition_changes(changes)
+        result = reducer.result(scan, limit)
+        result['window']['hours'] = hours
+        return result
 
     def query_overview_meta(self):
         """Read-only daily observation count, in the router's local calendar day.
