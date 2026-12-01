@@ -9,7 +9,7 @@
     var COLORS = ['#1174e6', '#229cbe', '#8750dc', '#d84294', '#248861', '#e58b27'];
     var RANGES = [{v: '3600', label: '1h'}, {v: '21600', label: '6h'},
                   {v: '86400', label: '24h'}, {v: '604800', label: '7d'}];
-    var MAX_CHART_SERIES = 12; // supports WBOND + up to five or more runtime members
+    var MAX_CHART_SERIES = 8; // bounded WBOND + runtime members
     function txt(v, fallback) { return v === null || v === undefined || v === '' ? (fallback || 'Unavailable') : String(v); }
     function number(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
     function time(v) { return number(v) !== null && v > 0 ? F.dateTime(v) : 'Time unavailable'; }
@@ -789,6 +789,9 @@
             'aria-label':'Zoom out of throughput history'});
         this.chartZoomReset=h('button',{type:'button',class:'ov-zoom-reset',text:'Fit',title:'Fit available history',
             'aria-label':'Fit available recorded throughput history'});
+        this.chartZoomIn.disabled=true;
+        this.chartZoomOut.disabled=true;
+        this.chartZoomReset.disabled=true;
         this.chartZoomIn.addEventListener('click',function(){
             self.chartZoom=Math.min(64,self.chartZoom*2);
             self._drawChart(self.chartFrom,self.chartTo);
@@ -998,9 +1001,29 @@
             marker.setAttribute('visibility','hidden');
             focusPoint.setAttribute('visibility','hidden');
         }
-        function showHover(t,clientX) {
-            var active=series.filter(function(s){return s.uid===self.activeUid;})[0] ||
-                series.filter(function(s){return S.hasAnyValue(s.intervals);})[0];
+        function showHover(t,clientY) {
+            // Without a focused line, inspect the line nearest the pointer,
+            // rather than always reporting WBOND when hovering a member.
+            var active=series.filter(function(s){return s.uid===self.activeUid;})[0];
+            if (!active && typeof clientY==='number') {
+                var rect=svg.getBoundingClientRect(),
+                    yy=(clientY-rect.top)/Math.max(1,rect.height)*H,
+                    nearestDistance=Infinity;
+                series.forEach(function(candidate) {
+                    var available=candidate.intervals.filter(function(iv){
+                        return iv.end>=plotFrom && iv.end<=plotTo && iv.rx!==null;
+                    });
+                    var nearestIdx=S.nearest(available,t);
+                    if(nearestIdx<0)return;
+                    var distance=Math.abs(y(available[nearestIdx].rx)-yy);
+                    if(distance<nearestDistance) {
+                        nearestDistance=distance;active=candidate;
+                    }
+                });
+            }
+            if (!active) {
+                active=series.filter(function(s){return S.hasAnyValue(s.intervals);})[0];
+            }
             var intervals=active ? active.intervals.filter(function (iv) {
                 return number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo;
             }) : [];
@@ -1037,7 +1060,7 @@
         overlay.addEventListener('pointermove',function (e) {
             var rect=svg.getBoundingClientRect(), t=plotFrom+
                 ((e.clientX-rect.left)/rect.width*W-L)/(W-L-R)*(plotTo-plotFrom);
-            showHover(Math.max(plotFrom,Math.min(plotTo,t)),e.clientX);
+            showHover(Math.max(plotFrom,Math.min(plotTo,t)),e.clientY);
         });
         overlay.addEventListener('pointerleave',hideHover);
         overlay.addEventListener('blur',hideHover);
