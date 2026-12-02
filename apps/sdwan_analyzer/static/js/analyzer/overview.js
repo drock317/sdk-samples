@@ -807,33 +807,69 @@
             });
         });
         entries.forEach(function(e){
+            var details=e.details||{},weightChange=e.kind==='bond_weight_adjustment';
+            var changes=weightChange?validArray(details.changed_members):[];
             var subject=names[e.subject] || e.subject;
+            var summary=weightChange && changes.length ?
+                'WBOND '+(changes.every(function(c){return c.direction==='upload';})?'upload':
+                    changes.every(function(c){return c.direction==='download';})?'download':
+                    'member')+' weights changed ('+
+                    changes.filter(function(c,i,all){
+                        return all.findIndex(function(v){return v.member_uid===c.member_uid;})===i;
+                    }).length+' members)' : e.summary;
             var row=h('tr',{},[
                 cell(clock12(e.timestamp,true)),cell(e.source),
-                cell(subject),cell(e.summary,'ov-wrap')
+                cell(subject),cell(summary,'ov-wrap')
             ]);
-            var details=e.details||{},rows=[
-                ['Source',e.source],['Time basis',e.time_semantics==='ncos_event_time'?
-                    'NCOS event timestamp':'Detected between observations'],
-                ['Observed interval start',number(details.previous_observed_ts)!==null?
-                    time(details.previous_observed_ts):null],
-                ['Detected at',number(details.detected_ts)!==null?
-                    time(details.detected_ts):null],
-                ['NCOS reason',details.reason],['Previous',readable(details.previous)],
-                ['Current',readable(details.current)],['From WAN',details.from],
-                ['To WAN',details.to],['Flows moved',details.flows_moved],
-                ['Interface',details.uid||details.member_uid||details.bond_interface],
-                ['Definition field',details.field],['Definition version',
-                    details.to_version],['Derived from',details.derived_from],
-                ['Member weight changes',readable(details.changed_members)],
-                ['Weight meaning',details.weight_units],
-                ['Across collection gap',details.across_gap===true?'Yes':null]
-            ];
+            var rows,description,popTitle;
+            if(weightChange && changes.length) {
+                // The stored journal includes exact member UIDs, direction and
+                // old/new weights. Resolve names only from current topology;
+                // if unavailable, retain the UID rather than invent a carrier.
+                rows=[
+                    ['Observed from',number(details.previous_observed_ts)!==null?
+                        time(details.previous_observed_ts):null],
+                    ['Observed to',number(details.detected_ts)!==null?
+                        time(details.detected_ts):null]
+                ];
+                changes.forEach(function(change){
+                    var uid=change.member_uid;
+                    var label=names[uid] || uid || 'Unresolved WAN member';
+                    var prev=number(change.previous),next=number(change.current);
+                    var diff=prev!==null && next!==null?next-prev:null;
+                    var amount=diff===null?'':(' ('+(diff>0?'+':'')+diff+')');
+                    var direction=change.direction==='download'?'Download':
+                        change.direction==='upload'?'Upload':'Weight';
+                    rows.push([label+' — '+direction,
+                        (prev===null?'Unknown':prev)+' → '+
+                        (next===null?'Unknown':next)+amount]);
+                });
+                description='These are NCOS member control weights, not traffic percentages. '+
+                    'Changes were detected between the two observations shown.';
+                popTitle='WBOND member weight changes';
+            } else {
+                rows=[
+                    ['Source',e.source],['Time basis',e.time_semantics==='ncos_event_time'?
+                        'NCOS event timestamp':'Detected between observations'],
+                    ['Observed interval start',number(details.previous_observed_ts)!==null?
+                        time(details.previous_observed_ts):null],
+                    ['Detected at',number(details.detected_ts)!==null?
+                        time(details.detected_ts):null],
+                    ['NCOS reason',details.reason],['Previous',readable(details.previous)],
+                    ['Current',readable(details.current)],['From WAN',details.from],
+                    ['To WAN',details.to],['Flows moved',details.flows_moved],
+                    ['Interface',details.uid||details.member_uid||details.bond_interface],
+                    ['Definition field',details.field],['Definition version',
+                        details.to_version],['Derived from',details.derived_from],
+                    ['Across collection gap',details.across_gap===true?'Yes':null]
+                ];
+                description='NCOS event times are reported; observed changes are not exact event times.';
+                popTitle='Recorded event details';
+            }
             var wrap=h('span',{class:'ov-popover-wrap'});
             var button=h('button',{type:'button',class:'ov-iconbtn',text:'i',
                 'aria-label':'Journal entry details'});
-            var pop=makePopover('Recorded event details',rows,
-                'NCOS event times are reported; observed changes are not exact event times.');
+            var pop=makePopover(popTitle,rows,description);
             wrap.appendChild(button);wrap.appendChild(pop);
             row.lastChild.appendChild(document.createTextNode(' '));
             row.lastChild.appendChild(wrap);attachPopover(button,pop);
