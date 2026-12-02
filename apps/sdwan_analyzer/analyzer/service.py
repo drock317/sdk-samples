@@ -1303,8 +1303,9 @@ class AnalyzerService(object):
         changes = foundation.steering_changes_view(
             self._config_store, self._defs_tracker, raw, 'limit=50')
         reducer.merge_definition_changes(changes)
-        reducer.merge_bond_config_versions(
-            self._config_store.versions('wan_bonding_config'))
+        if self._config_store is not None:
+            reducer.merge_bond_config_versions(
+                self._config_store.versions('wan_bonding_config'))
         result = reducer.result(scan, limit)
         result['window']['hours'] = hours
         return result
