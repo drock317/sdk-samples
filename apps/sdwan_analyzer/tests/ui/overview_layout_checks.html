@@ -125,7 +125,7 @@
         check(!!baselineInfo &&
             baselineInfo.getAttribute('aria-label').indexOf('baseline')>=0,
             'WBOND baseline retains an optional criteria explanation');
-        check(baselineInfo.parentElement.textContent.indexOf('Baseline')>=0 &&
+        check(baselineInfo.closest('.ov-weight-baseline-head').textContent.indexOf('Baseline')>=0 &&
             bondCard.querySelector('.ov-weight-baseline-head .ov-popover').textContent
                 .indexOf('Cellular WANs')>=0,
             'policy criterion detail appears in baseline help, not a duplicate main table');
