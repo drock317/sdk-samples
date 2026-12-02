@@ -1193,12 +1193,68 @@
         }
         var overlay=node('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent',
             class:'ov-chart-hit',tabindex:'0','aria-label':'Inspect historical throughput intervals'});
-        overlay.addEventListener('pointermove',function (e) {
-            var rect=svg.getBoundingClientRect(), t=plotFrom+
-                ((e.clientX-rect.left)/rect.width*W-L)/(W-L-R)*(plotTo-plotFrom);
-            showHover(Math.max(plotFrom,Math.min(plotTo,t)),e.clientY);
+        // SVG-only selection box, driven by client pointer events. All
+        // subsequent plot changes use already fetched series; no router I/O.
+        var selection=node('rect',{class:'ov-chart-selection',
+            x:L,y:T,width:0,height:H-T-B,visibility:'hidden',
+            'pointer-events':'none'});
+        var drag=null;
+        function clampedX(e) {
+            var rect=svg.getBoundingClientRect();
+            return Math.max(L,Math.min(W-R,
+                (e.clientX-rect.left)/Math.max(1,rect.width)*W));
+        }
+        function selectedTime(px) {
+            return plotFrom+(px-L)/(W-L-R)*(plotTo-plotFrom);
+        }
+        function clearSelection() {
+            drag=null;selection.setAttribute('visibility','hidden');
+            selection.setAttribute('width',0);
+        }
+        overlay.addEventListener('pointerdown',function(e) {
+            if(e.button!==0 || e.pointerType==='touch')return;
+            drag={pointerId:e.pointerId,from:clampedX(e),to:clampedX(e)};
+            selection.setAttribute('visibility','visible');
+            selection.setAttribute('x',drag.from);
+            selection.setAttribute('width',0);
+            marker.setAttribute('visibility','hidden');
+            focusPoint.setAttribute('visibility','hidden');
+            if(overlay.setPointerCapture)overlay.setPointerCapture(e.pointerId);
+            e.preventDefault();
         });
-        overlay.addEventListener('pointerleave',hideHover);
+        overlay.addEventListener('pointermove',function(e) {
+            if (drag) {
+                if(e.pointerId!==drag.pointerId)return;
+                drag.to=clampedX(e);
+                selection.setAttribute('x',Math.min(drag.from,drag.to));
+                selection.setAttribute('width',Math.abs(drag.to-drag.from));
+                return;
+            }
+            showHover(selectedTime(clampedX(e)),e.clientY);
+        });
+        overlay.addEventListener('pointerup',function(e) {
+            if(!drag || drag.pointerId!==e.pointerId)return;
+            var start=drag.from,end=clampedX(e);
+            var pixelSpan=Math.abs(end-start);
+            var newFrom=selectedTime(Math.min(start,end));
+            var newTo=selectedTime(Math.max(start,end));
+            clearSelection();
+            if(overlay.hasPointerCapture && overlay.hasPointerCapture(e.pointerId)) {
+                overlay.releasePointerCapture(e.pointerId);
+            }
+            // A click or incidental tiny drag is just a point inspection.
+            // Reject selections too short for meaningful historical intervals.
+            if(pixelSpan<8 || newTo-newFrom<30) {
+                showHover(selectedTime(end),e.clientY);return;
+            }
+            self.chartView={from:newFrom,to:newTo};
+            self._drawChart(from,to);
+        });
+        overlay.addEventListener('pointercancel',clearSelection);
+        overlay.addEventListener('lostpointercapture',clearSelection);
+        overlay.addEventListener('pointerleave',function(){
+            if(!drag)hideHover();
+        });
         overlay.addEventListener('blur',hideHover);
         overlay.addEventListener('focus',function(){showHover(plotTo);});
         overlay.addEventListener('keydown',function(e){
