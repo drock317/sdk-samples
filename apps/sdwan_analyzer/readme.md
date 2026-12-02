@@ -5,7 +5,7 @@ NCOS routers: WAN paths, SD-WAN interfaces, WAN bonding (WBOND), member
 interfaces, traffic steering, underlay connectivity, cellular state, and how
 these change over time.
 
-> **v1.0.17 release candidate:** Refreshes WBOND configured policy during every scheduled observation and targeted Overview refresh, without increasing other static configuration or Recording polling. Centers steering popovers alongside their triggers with viewport bounds. Adds carrier-policy transition and popup geometry regressions. Local regression and live acceptance pending.
+> **v1.0.17 release candidate:** Refreshes WBOND configured policy during every scheduled observation and targeted Overview refresh, without increasing other static configuration or Recording polling. Centers steering popovers alongside their triggers with viewport bounds. Adds carrier-policy transition and popup geometry regressions. Extracts the information popover into shared Analyzer UI and styling. Local regression and live acceptance pending.
 >
 > **v1.0.16:** Removes redundant policy wording from attached WAN details, adds observed SD-WAN overlay and physical interface identifiers to independent WAN details, smooths the independent WAN connector with continuous curves, and reserves space for the Traffic selector caret. Preserves the v1.0.15 auto-refresh and chart hover behavior. Local regression and live validation pending.
 >
@@ -1193,3 +1193,20 @@ observation**, even if multiple member weights change together. Values
 are NCOS control weights, not shares of traffic or bandwidth. The values
 come from observations and do not establish *why* NCOS changed them or
 the exact time of a change between collections.
+
+
+### Shared information popover standard
+
+All new Analyzer views should use `SdwanUi.makePopover(title, rows, note)`
+and `SdwanUi.attachPopover(trigger, popup, hover, options)` rather than
+implementing local tooltip geometry. Rows are label/value pairs rendered as
+text. The default placement centers beside the trigger, preferring the right
+when space permits, then the left; narrow layouts fall back above/below with
+viewport bounds. Pass `{placement: 'vertical'}` only when side placement is
+inappropriate. Use the existing `ov-iconbtn` and `ov-popover-wrap` classes
+(shared compatibility names, styled in analyzer.css). Use a descriptive
+accessible trigger label. Popovers support click, optional hover, Escape,
+outside click, scrolling within the popup, and viewport-aware positioning.
+After replacing a view's DOM, call `SdwanUi.prunePopovers()` to remove
+portals with detached triggers. Chart data-point hover overlays remain a
+separate visualization interaction. Branding token verification is deferred.
