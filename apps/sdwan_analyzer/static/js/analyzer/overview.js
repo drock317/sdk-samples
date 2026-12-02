@@ -291,9 +291,9 @@
             phys = validArray(topo.physical);
         var overlays = validArray(topo.overlays), bonds = validArray(topo.bonds);
         var rules = validArray((snap.traffic_steering || {}).logical_rules);
-        document.querySelectorAll('.ov-popover.ov-portal').forEach(function (p) { p.remove(); });
         U.clear(this.context); U.clear(this.stats); U.clear(this.topSection);
         U.clear(this.main); U.clear(this.bottom);
+        U.prunePopovers();
         child(this.context, [h('strong', {class: 'ov-context ov-router-name',
             text: txt((snap.system_summary || {}).router_name, 'Router name unavailable')})]);
         child(this.stats, [
