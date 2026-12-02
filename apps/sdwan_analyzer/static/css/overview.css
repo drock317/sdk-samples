@@ -488,7 +488,7 @@
 .ov-auto-refresh input:checked + .ov-switch-track {background:var(--ov-blue);}
 .ov-auto-refresh input:checked + .ov-switch-track::after {transform:translateX(.9rem);}
 .ov-auto-refresh:focus-within {outline:2px solid var(--ov-blue);outline-offset:2px;}
-.ov-toolbar-right .ov-refresh-pill {border-radius:999px;padding:.55rem 1rem;border:1px solid var(--ov-blue);background:var(--ov-blue);color:white;}
+.ov-toolbar-right .ov-refresh-pill {border-radius:999px;padding:.55rem 1rem;}
 .ov-next-refresh {font-size:.72rem;color:var(--ov-muted);white-space:nowrap;}
 .ov-next-refresh[hidden] {display:none;}
 
@@ -503,3 +503,30 @@
 .ov-member-outside .ov-member-info .ov-muted {display:block;}
 .ov-popover[aria-label="Bonded WAN details"] .ov-popover-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;}
 .ov-popover[aria-label="Bonded WAN details"] .ov-popover-row code {font-family:inherit;text-align:right;font-weight:600;}
+
+/* v1.0.15: use the SDK secondary button palette; reserve a stable second
+ * row for the timestamp so neither control shifts when auto refresh is on. */
+.ov-toolbar-right {align-items:flex-start;}
+.ov-auto-group {display:grid;grid-template-rows:2.5rem auto;justify-items:center;}
+.ov-toolbar-right .ov-auto-refresh,.ov-toolbar-right .ov-refresh-pill {height:2.5rem;box-sizing:border-box;align-self:start;display:inline-flex;align-items:center;justify-content:center;}
+.ov-toolbar-right .ov-next-refresh {line-height:1.2;text-align:center;}
+/* Respond to actual content width, including the desktop sidebar. */
+.ov-top-section {container-type:inline-size;}
+.ov-top-section .ov-topology {grid-template-columns:minmax(0,.85fr) minmax(0,.85fr) minmax(0,1.65fr);column-gap:clamp(1rem,3cqi,4rem);}
+.ov-top-section .ov-topology-no-bond {grid-template-columns:minmax(0,.9fr) minmax(0,2fr);}
+.ov-top-section .ov-node,.ov-top-section .ov-member-list {min-width:0;box-sizing:border-box;}
+.ov-top-section .ov-node strong {overflow-wrap:anywhere;}
+.ov-top-section .ov-member-name {overflow-wrap:anywhere;}
+.ov-topology-status .ov-table td:nth-child(2) {white-space:nowrap;word-break:normal;}
+.ov-topology-status .ov-table {min-width:32rem;}
+@container (max-width:640px) {
+    .ov-top-section .ov-topology,.ov-top-section .ov-topology-no-bond {display:flex;flex-direction:column;align-items:stretch;gap:1.1rem;padding-right:1.15rem;}
+    .ov-top-section .ov-member-list {width:100%;}
+}
+.ov-topology {--ov-independent:var(--sa-tx,#23969a);}
+.ov-connector-canvas path.ov-connector-outside {stroke:var(--ov-independent);}
+.ov-member-list .ov-member-outside {border-color:var(--ov-independent);margin-top:.55rem;}
+.ov-member-outside > .ov-popover-wrap {margin-left:auto;}
+.ov-chart-tooltip-row > span {display:flex;align-items:center;gap:.35rem;min-width:0;}
+.ov-chart-tooltip-row > strong {white-space:nowrap;}
+.ov-journal-last-known {min-width:0;overflow-x:auto;}
