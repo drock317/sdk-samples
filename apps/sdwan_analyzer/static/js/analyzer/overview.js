@@ -201,9 +201,12 @@
         this.refresh = U.button('Refresh', function () { self.reload(); });
         this.autoRefresh=h('input',{type:'checkbox','aria-label':'Auto refresh'});
         this.autoRefresh.addEventListener('change',function(){self._scheduleRefresh();});
-        this.autoLabel=h('label',{class:'ov-auto-refresh'},[this.autoRefresh,h('span',{text:'Auto refresh'})]);
+        this.autoLabel=h('label',{class:'ov-auto-refresh'},[this.autoRefresh,h('span',{class:'ov-switch-track','aria-hidden':'true'}),h('span',{text:'Auto refresh'})]);
+        this.nextRefresh=h('span',{class:'ov-next-refresh',hidden:true,'aria-live':'polite'});
+        this.autoRefreshGroup=h('div',{class:'ov-auto-group'},[this.autoLabel,this.nextRefresh]);
+        this.refresh.classList.add('ov-refresh-pill');
         this.toolbar = h('div', {class: 'ov-toolbar'}, [this.context,
-            h('div', {class: 'ov-toolbar-right'}, [this.autoLabel,this.refresh])]);
+            h('div', {class: 'ov-toolbar-right'}, [this.autoRefreshGroup,this.refresh])]);
         this.stats = h('div', {class: 'ov-summary'});
         this.topSection = h('div', {class: 'ov-top-section'});
         this.main = h('div', {class: 'ov-analysis-columns'});
@@ -213,27 +216,51 @@
         child(this.mount, [this.toolbar, this.status, this.stats, this.topSection, this.main, this.bottom]);
     };
     Overview.prototype._scheduleRefresh = function () {
-        var self=this;
+        var self=this, generation=(this.refreshGeneration || 0)+1;
+        this.refreshGeneration=generation;
         clearTimeout(this.refreshTimer);
-        if(!this.autoRefresh.checked || !this.mount.isConnected)return;
-        A.getJson('api/health').then(function(r){
-            if(!self.autoRefresh.checked || !self.mount.isConnected)return;
-            var health=r.data||r, minutes=number(health.schedule_minutes);
-            if(!minutes || minutes<=0)return;
-            var now=Date.now()/1000,next=number(health.next_scheduled_ts);
-            var delay=next!==null && next>now ? next-now+3 : minutes*60;
-            clearTimeout(self.refreshTimer);
+        function active(){return generation===self.refreshGeneration &&
+            self.autoRefresh.checked && self.mount.isConnected;}
+        this.nextRefresh.hidden=!this.autoRefresh.checked;
+        if(!active())return Promise.resolve();
+        this.nextRefresh.textContent='Checking schedule…';
+        function arm(delay, retry){
+            if(!active())return;
             self.refreshTimer=setTimeout(function(){
-                if(!self.autoRefresh.checked || !self.mount.isConnected)return;
-                if(self.refresh.disabled){self._scheduleRefresh();return;}
+                if(!active())return;
+                if(retry || self.refresh.disabled){self._scheduleRefresh();return;}
+                self.nextRefresh.textContent='Refreshing…';
                 self.reload();
             },delay*1000);
-        }).catch(function(){if(self.autoRefresh.checked && self.mount.isConnected)
-            self.refreshTimer=setTimeout(function(){self._scheduleRefresh();},60000);});
+        }
+        return A.getJson('api/health').then(function(r){
+            if(!active())return;
+            // /api/health aliases /api/status; schedule is nested in collectors.
+            var health=(r.data || {}).collectors || {};
+            var now=number(r.serverTs),next=number(health.next_scheduled_ts);
+            if(now===null)now=Date.now()/1000;
+            if(next===null){
+                self.nextRefresh.textContent='Schedule unavailable · retry in 30s';
+                arm(30,true);return;
+            }
+            // If a scheduled collection is still running, recheck its deadline
+            // rather than skipping a complete collection interval.
+            var delay=Math.max(3,next-now+3);
+            var target=now+delay;
+            self.nextRefresh.textContent='Next refresh: '+new Date(target*1000)
+                .toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
+            arm(delay,false);
+        }).catch(function(){
+            if(!active())return;
+            self.nextRefresh.textContent='Schedule unavailable · retry in 30s';
+            arm(30,true);
+        });
     };
     Overview.prototype.reload = function () {
         if(this.refresh.disabled)return;
         clearTimeout(this.refreshTimer);
+        this.refreshGeneration=(this.refreshGeneration || 0)+1;
+        if(this.autoRefresh.checked)this.nextRefresh.textContent='Refreshing…';
         var self = this, token = ++this.token;
         ++this.journalToken; // invalidate any older window-specific request
         this.refresh.disabled = true;
