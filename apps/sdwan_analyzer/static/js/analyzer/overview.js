@@ -552,13 +552,18 @@
             if(outside.length){
                 flow.classList.add('ov-has-outside');
                 outside.forEach(function(p){
+                    var name=p.display_name||p.uid;
+                    var wrap=h('span',{class:'ov-popover-wrap'});
+                    var btn=h('button',{class:'ov-iconbtn',type:'button',text:'i','aria-label':'Details for '+name});
+                    var pop=makePopover(name,[['Connection state','Connected'],
+                        ['Bond membership',policy?'Outside configured bond':'Not observed in bond']]);
+                    wrap.appendChild(btn);wrap.appendChild(pop);attachPopover(btn,pop,true);
                     members.appendChild(h('div',{class:'ov-node ov-member ov-member-outside'},[
                         h('span',{class:'ov-topology-glyph','aria-hidden':'true'},[
                             h('i',{class:'fas fa-'+(p.kind==='ethernet'?'ethernet':'signal')})]),
                         h('div',{class:'ov-member-info'},[
-                            h('span',{class:'ov-member-name',text:p.display_name||p.uid}),
-                            h('span',{class:'ov-health ov-health-active',text:'Connected'}),
-                            h('span',{class:'ov-muted',text:policy?'Outside configured bond':'Not observed in bond'})])]));
+                            h('span',{class:'ov-member-name',text:name}),
+                            h('span',{class:'ov-health ov-health-active',text:'Connected'})]),wrap]));
                 });
             }
         }
@@ -592,7 +597,7 @@
                 return {x: (edge === 'left' ? r.left : edge === 'right' ? r.right : r.left+r.width/2)-bb.left,
                         y:(edge === 'top' ? r.top : edge === 'bottom' ? r.bottom : r.top+r.height/2)-bb.top};
             }
-            var small = window.matchMedia('(max-width:650px)').matches;
+            var small = getComputedStyle(flow).flexDirection==='column' && getComputedStyle(flow).display==='flex';
             function path(a,b,kind) {
                 var d;
                 if (small) {
@@ -622,10 +627,27 @@
                     var a=coords(router,small?'bottom':'right'), b=coords(card,small?'top':'left');
                     // Route around the bond node, not through it.
                     var edge=coords(bond,small?'right':'bottom');
-                    var d=small?'M'+a.x+','+a.y+' H'+(w-3)+' V'+(b.y-8)+' H'+b.x+' V'+b.y:
-                        'M'+a.x+','+a.y+' H'+(a.x+12)+' V'+(edge.y+12)+' H'+(b.x-12)+' V'+b.y+' H'+b.x;
-                    var bypass=document.createElementNS(ns,'path');bypass.setAttribute('d',d);
-                    bypass.setAttribute('class','ov-connector-outside');bypass.setAttribute('stroke-width','2');svg.appendChild(bypass);
+                    // Rounded bypass with a shared glow/core treatment, routed
+                    // through the clear gutter below (or beside) the bond.
+                    var d;
+                    if(small){
+                        var side=w-4;
+                        d='M'+a.x+','+a.y+' C'+a.x+','+(a.y+8)+' '+side+','+a.y+' '+side+','+(a.y+12)+
+                            ' L'+side+','+(b.y-12)+' Q'+side+','+b.y+' '+b.x+','+b.y;
+                    }else{
+                        var left=a.x+Math.max(8,(bond.getBoundingClientRect().left-bb.left-a.x)/2);
+                        var right=b.x-Math.max(8,(b.x-(bond.getBoundingClientRect().right-bb.left))/2);
+                        var y=edge.y+12;
+                        d='M'+a.x+','+a.y+' C'+left+','+a.y+' '+left+','+a.y+' '+left+','+(a.y+8)+
+                            ' L'+left+','+(y-8)+' Q'+left+','+y+' '+(left+8)+','+y+
+                            ' L'+(right-8)+','+y+' Q'+right+','+y+' '+right+','+(y+(b.y>=y?8:-8))+
+                            ' L'+right+','+(b.y+(b.y>=y?-8:8))+' Q'+right+','+b.y+' '+(right+8)+','+b.y+' L'+b.x+','+b.y;
+                    }
+                    [['glow',8],['soft',4],['core',2]].forEach(function(spec){
+                        var bypass=document.createElementNS(ns,'path');bypass.setAttribute('d',d);
+                        bypass.setAttribute('class','ov-connector-outside ov-connector-'+spec[0]);
+                        bypass.setAttribute('stroke-width',spec[1]);svg.appendChild(bypass);
+                    });
                 }else{
                     path(coords(origin,small?'bottom':'right'),coords(card,small?'top':'left'),
                         card.classList.contains('ov-member-missing')?'missing':null);
@@ -1077,7 +1099,7 @@
         if(previous && number(previous.timestamp)!==null){
             var details=previous.details||{};
             context=h('div',{class:'ov-journal-last-known'},[
-                h('strong',{text:'Last NCOS event (outside selected window)'}),
+                h('strong',{text:'Last NCOS event'}),
                 h('table',{class:'ov-table ov-journal-table'},[
                     h('thead',{},[h('tr',{},['Time','Source','Subject','Observed change'].map(function(v){return h('th',{text:v});}))]),
                     h('tbody',{},[h('tr',{},[cell(clock12(previous.timestamp,true)),
@@ -1392,8 +1414,14 @@
             tooltip.hidden=false;
             var rect=svg.getBoundingClientRect(),host=self.chartHost.getBoundingClientRect();
             var px=rect.left-host.left+xpos/W*rect.width;
-            tooltip.style.left=Math.max(0,Math.min(px+12,host.width-tooltip.offsetWidth-4))+'px';
-            tooltip.style.top=Math.max(0,rect.top-host.top+8)+'px';
+            var tw=tooltip.offsetWidth, gap=14;
+            var onRight=xpos>(L+W-R)/2;
+            var target=onRight?px-gap-tw:px+gap;
+            // Never clamp a popup back across the inspected point. On a
+            // very narrow chart use the space below the plot instead.
+            var fits=target>=0 && target+tw<=host.width;
+            tooltip.style.left=(fits?target:Math.max(0,Math.min(target,host.width-tw)))+'px';
+            tooltip.style.top=(fits?Math.max(0,rect.top-host.top+8):rect.bottom-host.top+4)+'px';
             marker.setAttribute('x1',xpos);marker.setAttribute('x2',xpos);
             marker.setAttribute('visibility','visible');
             focusPoint.setAttribute('visibility','hidden');
