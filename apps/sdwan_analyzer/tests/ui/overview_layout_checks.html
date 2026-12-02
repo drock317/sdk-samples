@@ -43,7 +43,11 @@
         instance.hiddenKey='layout_test_only';instance.hiddenUids=[];
         instance._topologyObserver=null;instance.snapshot=snapshot;
         instance.topology=topo;instance.wbond={data_state:'fresh',bonds:[bond]};
-        instance.wbondConfig=null;instance.dayMeta={observations_today:3,count_complete:true};
+        instance.wbondConfig={configured:[{association:{state:'candidate',
+            runtime_bond_iface:'gres_wb0-hub0'},operating_mode:'static',
+            criteria:[{form:'type',type_value:'ethernet',weight:50},
+                      {form:'profile',profile_name:'Cellular WANs',weight:50}]}]};
+        instance.dayMeta={observations_today:3,count_complete:true};
         instance._build();instance._render();
         check(instance.stats.children.length===5,'all five KPI tiles preserved');
         var wanTile=instance.stats.firstChild,gear=wanTile.querySelector(
@@ -121,6 +125,10 @@
         check(!!baselineInfo &&
             baselineInfo.getAttribute('aria-label').indexOf('baseline')>=0,
             'WBOND baseline retains an optional criteria explanation');
+        check(baselineInfo.parentElement.textContent.indexOf('Baseline')>=0 &&
+            bondCard.querySelector('.ov-weight-baseline-head .ov-popover').textContent
+                .indexOf('Cellular WANs')>=0,
+            'policy criterion detail appears in baseline help, not a duplicate main table');
         check(!bondCard.querySelector('.ov-weight-criteria') &&
             !bondCard.textContent.includes('Configured policy criteria'),
             'WBOND card does not repeat configured policy weights beneath runtime member table');
