@@ -427,7 +427,7 @@
 
 /* v1.0.12: one compact date-range/hover readout replaces the redundant
  * recorded/displayed diagnostics and the permanent empty inspector card. */
-.ov-direction-select {width:6.8rem;min-width:6.8rem;font-size:.79rem;}
+.ov-direction-select {width:8rem;min-width:8rem;font-size:.79rem;padding-right:1.8rem;}
 .ov-chart-host .ov-chart-readout {
     min-height:1.3rem;
     margin:.25rem 0 .4rem;
@@ -466,3 +466,15 @@
     font-weight:700;
     color:var(--text-primary);
 }
+
+/* Shared journal fallback and chart inspection presentation. */
+.ov-journal-last-known {display:flex;flex-direction:column;gap:.35rem;padding:.75rem;margin-top:.5rem;border:1px solid var(--sa-border,#ddd);border-radius:.45rem;}
+.ov-chart-host {position:relative;}
+.ov-chart-tooltip {position:absolute;z-index:3;pointer-events:none;max-width:calc(100% - 1rem);padding:.65rem .8rem;background:var(--sa-surface,#fff);border:1px solid var(--sa-border,#ddd);border-radius:.45rem;box-shadow:0 3px 12px #0002;font-size:.78rem;}
+.ov-chart-tooltip[hidden] {display:none;}
+.ov-chart-tooltip-row {display:flex;align-items:center;gap:.5rem;justify-content:space-between;margin-top:.3rem;}
+.ov-auto-refresh {display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap;font-size:.8rem;}
+.ov-member-down {border-color:#dc4545!important;}
+.ov-member-degraded {border-color:#d99b22!important;}
+.ov-chart-event {stroke:#dc4545;stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none;}
+.ov-chart-event-recovery {stroke:#168567;}
