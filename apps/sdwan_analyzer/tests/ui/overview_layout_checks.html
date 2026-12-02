@@ -337,6 +337,9 @@
         topo.physical=[phys('ethernet-wan','Ethernet WAN',true),phys('mdm-b','T-Mobile SIM1',true)];
         bond.members=[member('ethernet-wan','gres-eth')];
         bond.members[0].physical_display_name='Ethernet WAN';
+        bond.members[0].reported_intf_name='ethernet-wan';
+        bond.members[0].overlay={state:'resolved',uid:'sdwan-eth'};
+        topo.overlays.push({uid:'sdwan-eth',underlay:{state:'resolved',uid:'ethernet-wan'}});
         bond.observed.reported_member_count=1;
         instance.wbondConfig.configured[0].name='ETH+CELL';
         instance.wbondConfig.configured[0].criteria=[
@@ -357,6 +360,46 @@
             'connected unconfigured WAN appears in topology outside bond');
         check(!!outside.querySelector('button[aria-label="Details for T-Mobile SIM1"]'),
             'independent WAN has the standard detail trigger');
+        var outsidePop=outside.querySelector('.ov-popover');
+        check(outsidePop.textContent.includes('SD-WAN tunnel') &&
+            outsidePop.textContent.includes('sdwan-b') &&
+            outsidePop.textContent.includes('Physical interface') &&
+            outsidePop.textContent.includes('mdm-b') &&
+            !outsidePop.textContent.includes('Bond tunnel'),
+            'independent WAN details preserve observed overlay and physical identifiers');
+        var attachedPop=instance.topSection.querySelector('.ov-popover[aria-label="Ethernet WAN"]');
+        check(!!attachedPop && !attachedPop.textContent.includes('Expected from policy') &&
+            attachedPop.textContent.includes('gres-eth') &&
+            attachedPop.textContent.includes('sdwan-eth') &&
+            attachedPop.textContent.includes('ethernet-wan'),
+            'attached member details contain only actual interface relationships');
+        var missingPop=missing.querySelector('.ov-popover');
+        check(!!missingPop && missingPop.textContent.includes('No matching WAN connection') &&
+            !missingPop.textContent.includes('Physical interface'),
+            'missing carrier details never invent a physical identifier');
+        var select=instance.chartDirectionSelect, cs=getComputedStyle(select);
+        var measure=document.createElement('canvas').getContext('2d');
+        measure.font=cs.fontSize+' '+cs.fontFamily;
+        check(parseFloat(cs.paddingRight)>=28 &&
+            select.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)>
+            measure.measureText('Download').width,
+            'traffic selector reserves separate space for the longest label and caret');
+        // Repaint immediately using actual DOM geometry to inspect the
+        // generated connector rather than checking a hard-coded path string.
+        var raf=window.requestAnimationFrame;
+        try {
+            window.requestAnimationFrame=function(fn){fn();return 0;};
+            var fullFlow=instance.topSection.querySelector('.ov-topology');
+            var oldCanvas=fullFlow.querySelector('.ov-connector-canvas');
+            if(oldCanvas)oldCanvas.remove();
+            instance._connectTopology(fullFlow,fullFlow.querySelector('.ov-router'),
+                fullFlow.querySelector('.ov-bond'),fullFlow.querySelector('.ov-member-list'));
+            var curve=fullFlow.querySelector('.ov-connector-outside.ov-connector-core');
+            check(!!curve && /C/.test(curve.getAttribute('d')) &&
+                !/[HLV]/.test(curve.getAttribute('d')) &&
+                !!fullFlow.querySelector('.ov-connector-outside.ov-connector-glow'),
+                'independent WAN connector uses continuous curves with glow');
+        } finally {window.requestAnimationFrame=raf;}
         instance.mount.style.width='540px';
         var flow=instance.topSection.querySelector('.ov-topology');
         check(getComputedStyle(flow).flexDirection==='column' &&
