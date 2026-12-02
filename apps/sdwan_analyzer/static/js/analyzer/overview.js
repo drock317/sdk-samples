@@ -442,7 +442,7 @@
                     return !runtimeUids[uid];
                 });
                 if(missing.length || missingCriteria(policy).some(function(c){return c.expected_resolution==='no_matching_wan';}))health = {kind:'degraded',text:'Degraded',
-                    reason:missing.length+' configured WAN(s) not attached'};
+                    reason:'Configured WAN selection is not satisfied'};
             }
             bondNode = h('div', {class: 'ov-node ov-bond ov-bond-' + health.kind}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'}, [h('i', {class:'fas fa-link'})]),
@@ -458,7 +458,7 @@
             var rows = [['Bond interface', first.iface],
                 ['Link state', obs.link_state],
                 ['Bonding mode', obs.bonding_mode],
-                ['Operation mode', policy ? policy.operating_mode : 'Unverified']];
+                ['Operation mode', policy ? (policy.operating_mode==='static'?'Static':policy.operating_mode==='dynamic'?'Dynamic':'Unknown') : 'Unverified']];
             var wrap = h('span',{class:'ov-popover-wrap'});
             var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
                 'aria-label':'Bonded WAN details'});
@@ -536,30 +536,33 @@
             var btn = h('button', {type:'button',class:'ov-iconbtn', text:'i','aria-label':'Details for '+name});
             var pop = makePopover(name, rows);
             wrap.appendChild(btn); wrap.appendChild(pop); attachPopover(btn,pop);
-            members.appendChild(h('div', {class:'ov-node ov-member'+(m._missing?' ov-member-missing':'')}, [
+            members.appendChild(h('div', {class:'ov-node ov-member'+(m._missing || m._expected?' ov-member-missing':'')}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'},
                     [h('i', {class:'fas fa-'+ (path && path.kind === 'ethernet' ? 'ethernet' : 'signal')})]),
                 h('div', {class:'ov-member-info'}, [
                     h('span', {class:'ov-member-name', text:name}),
-                    h('span', {class:'ov-health ov-health-'+(good?'active':'down'), text:state})]),
+                    h('span', {class:'ov-health ov-health-'+(good?'active':m._missing || m._expected?'unknown':'down'), text:state})]),
                 wrap]));
         });
-        flow.appendChild(members); container.appendChild(flow);
+        flow.appendChild(members);
         if(first){
             var represented={};
             visible.forEach(function(m){var uid=(m.physical||{}).uid;if(uid)represented[uid]=true;});
             var outside=phys.filter(function(p){return !represented[p.uid] && maybeStatus(p.observed)==='connected';});
             if(outside.length){
-                var group=h('div',{class:'ov-outside-wans'},[
-                    h('strong',{text:policy?'Connected WANs outside this bond':'Connected WANs not observed in this bond'})]);
+                flow.classList.add('ov-has-outside');
                 outside.forEach(function(p){
-                    group.appendChild(h('div',{class:'ov-outside-wan'},[
-                        h('span',{text:p.display_name||p.uid}),
-                        h('span',{class:'ov-muted',text:'Connected · Not attached'})]));
+                    members.appendChild(h('div',{class:'ov-node ov-member ov-member-outside'},[
+                        h('span',{class:'ov-topology-glyph','aria-hidden':'true'},[
+                            h('i',{class:'fas fa-'+(p.kind==='ethernet'?'ethernet':'signal')})]),
+                        h('div',{class:'ov-member-info'},[
+                            h('span',{class:'ov-member-name',text:p.display_name||p.uid}),
+                            h('span',{class:'ov-health ov-health-active',text:'Connected'}),
+                            h('span',{class:'ov-muted',text:policy?'Outside configured bond':'Not observed in bond'})])]));
                 });
-                container.appendChild(group);
             }
         }
+        container.appendChild(flow);
         container.appendChild(this._paths(phys, validArray(topo.overlays),
             (this.snapshot || {}).swans, first));
         // Draw continuous, rounded paths from actual card positions, not CSS arrows.
@@ -590,7 +593,7 @@
                         y:(edge === 'top' ? r.top : edge === 'bottom' ? r.bottom : r.top+r.height/2)-bb.top};
             }
             var small = window.matchMedia('(max-width:650px)').matches;
-            function path(a,b) {
+            function path(a,b,kind) {
                 var d;
                 if (small) {
                     var ydelta = Math.max(10,(b.y-a.y)*.48);
@@ -598,6 +601,10 @@
                 } else {
                     var dx=Math.max(14,(b.x-a.x)*.5);
                     d='M'+a.x+','+a.y+' C'+(a.x+dx)+','+a.y+' '+(b.x-dx)+','+b.y+' '+b.x+','+b.y;
+                }
+                if(kind){
+                    var line=document.createElementNS(ns,'path');line.setAttribute('d',d);
+                    line.setAttribute('class','ov-connector-'+kind);line.setAttribute('stroke-width','2');svg.appendChild(line);return;
                 }
                 [['ov-connector-glow',8],['ov-connector-soft',4],['ov-connector-core',2]].forEach(function (spec) {
                     var el=document.createElementNS(ns,'path');
@@ -611,7 +618,18 @@
                 origin=bond;
             }
             Array.prototype.forEach.call(memberList.querySelectorAll('.ov-member'),function (card) {
-                path(coords(origin,small?'bottom':'right'),coords(card,small?'top':'left'));
+                if(card.classList.contains('ov-member-outside') && bond){
+                    var a=coords(router,small?'bottom':'right'), b=coords(card,small?'top':'left');
+                    // Route around the bond node, not through it.
+                    var edge=coords(bond,small?'right':'bottom');
+                    var d=small?'M'+a.x+','+a.y+' H'+(w-3)+' V'+(b.y-8)+' H'+b.x+' V'+b.y:
+                        'M'+a.x+','+a.y+' H'+(a.x+12)+' V'+(edge.y+12)+' H'+(b.x-12)+' V'+b.y+' H'+b.x;
+                    var bypass=document.createElementNS(ns,'path');bypass.setAttribute('d',d);
+                    bypass.setAttribute('class','ov-connector-outside');bypass.setAttribute('stroke-width','2');svg.appendChild(bypass);
+                }else{
+                    path(coords(origin,small?'bottom':'right'),coords(card,small?'top':'left'),
+                        card.classList.contains('ov-member-missing')?'missing':null);
+                }
             });
         }
         window.requestAnimationFrame(paint);
@@ -766,7 +784,7 @@
         }
         var mode = config ? config.operating_mode : null;
         var header = h('div',{class:'ov-weight-header'},[
-            h('span',{class:'ov-weight-subhead',text:(config && config.name || 'WAN Bond')+' • '+members.length+' runtime members'}),
+            h('span',{class:'ov-weight-subhead',text:(config && config.name || 'WAN Bond')+' • '+members.length+' runtime member'+(members.length===1?'':'s')+(displayMembers.length>members.length?' · '+(displayMembers.length-members.length)+' expected, not attached':'')}),
             h('span',{class:'ov-weight-mode',text:mode === 'dynamic' ? 'Dynamic weights' :
                 mode === 'static' ? 'Static weights' : 'Mode unverified'})
         ]);
