@@ -49,6 +49,19 @@
                       {form:'profile',profile_name:'Cellular WANs',weight:50}]}]};
         instance.dayMeta={observations_today:3,count_complete:true};
         instance._build();instance._render();
+        var bondNode=instance.topSection.querySelector('.ov-bond'),
+            bondPopover=bondNode.querySelector('.ov-popover[aria-label="Bonded WAN details"]');
+        var bondRows=bondPopover?Array.from(bondPopover.querySelectorAll('.ov-popover-row')):[];
+        check(bondRows.length===3 &&
+            bondRows.map(function(row){return row.firstChild.textContent;}).join('|')===
+                'Bond interface|Link state|Bonding mode',
+            'Bond details contain precisely the three approved fields');
+        check(!!bondPopover && !bondPopover.querySelector('p.ov-muted') &&
+            !/flow|reported members|NCM\/NCX/i.test(bondPopover.textContent),
+            'Bond details omit flow/member counters and redundant footer');
+        check(!!bondNode.querySelector(':scope > .ov-popover-wrap') &&
+            getComputedStyle(bondNode.querySelector(':scope > .ov-popover-wrap')).marginLeft==='auto',
+            'Bond info button aligns to the far right like interface details');
         check(instance.stats.children.length===5,'all five KPI tiles preserved');
         var wanTile=instance.stats.firstChild,gear=wanTile.querySelector(
             '.ov-wan-picker-trigger'),picker=wanTile.querySelector('details');
