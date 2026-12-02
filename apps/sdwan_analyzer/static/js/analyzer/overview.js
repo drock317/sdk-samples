@@ -158,6 +158,26 @@
         }
         return {kind: 'active', text: 'Active', reason: null};
     }
+    function criterionLabel(c) {
+        if(c.form==='profile')return txt(c.profile_name,'WAN profile');
+        if(c.form==='type')return c.type_value==='ethernet'?'Ethernet':txt(c.type_value,'WAN type');
+        if(c.form==='carrier'){
+            var parts={};
+            String(c.trigger_string||'').split('%').forEach(function(clause){
+                var p=clause.split('|');parts[p[0]]=p.slice(2).join('|');
+            });
+            var carrier=parts.carrid||'Carrier', key=carrier.toLowerCase();
+            var names={'att':'AT&T','at&t':'AT&T','tmo':'T-Mobile','tmobile':'T-Mobile','t-mobile':'T-Mobile','vzw':'Verizon','verizon':'Verizon'};
+            return (names[key]||carrier)+(parts.service_type?' '+parts.service_type:'');
+        }
+        return 'Unresolved WAN selection';
+    }
+    function missingCriteria(policy){
+        return validArray(policy && policy.criteria).filter(function(c){
+            return c.expected_resolution==='no_matching_wan' ||
+                (c.expected_resolution==='unresolved' && !validArray(c.expected_members).length);
+        });
+    }
     function validArray(v) { return Array.isArray(v) ? v : []; }
     function icon(kind) { return kind === 'ethernet' ? '▣' : kind === 'cellular' ? '▥' : kind === 'wbond' ? '↗' : '◇'; }
     function maybeStatus(d) { return d && d.connection_state ? d.connection_state : 'unknown'; }
@@ -421,13 +441,13 @@
                 var missing = Object.keys(configuredUids).filter(function(uid) {
                     return !runtimeUids[uid];
                 });
-                if(missing.length)health = {kind:'degraded',text:'Degraded',
+                if(missing.length || missingCriteria(policy).some(function(c){return c.expected_resolution==='no_matching_wan';}))health = {kind:'degraded',text:'Degraded',
                     reason:missing.length+' configured WAN(s) not attached'};
             }
             bondNode = h('div', {class: 'ov-node ov-bond ov-bond-' + health.kind}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'}, [h('i', {class:'fas fa-link'})]),
                 h('div', {}, [
-                    h('strong', {text:txt(configuredName,txt(first.display_name, 'Bonded WAN'))}),
+                    h('strong', {text:configuredName?'Bonded WAN – '+configuredName:txt(first.display_name,'Bonded WAN')}),
                     h('span', {class:'ov-health ov-health-' + health.kind, text:health.text})])]);
             // Keep the topology Bond tooltip deliberately minimal.
             // Health/status colors remain on the Bonded WAN node itself.
@@ -438,19 +458,19 @@
             var rows = [['Bond interface', first.iface],
                 ['Link state', obs.link_state],
                 ['Bonding mode', obs.bonding_mode],
-                ['Configured bond name', configuredName],
-                ['Policy weight mode', policy ? policy.operating_mode : 'Unverified']];
-            if (policy) {
-                validArray(policy.criteria).forEach(function(c) {
-                    var identity = c.profile_name || c.type_value || c.trigger_string;
-                    rows.push(['Configured criterion: '+identity,
-                        number(c.weight) === null ? 'Not reported' : c.weight]);
-                });
-            }
+                ['Operation mode', policy ? policy.operating_mode : 'Unverified']];
             var wrap = h('span',{class:'ov-popover-wrap'});
             var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
                 'aria-label':'Bonded WAN details'});
             var pop = makePopover('Bonded WAN details',rows);
+            if(policy){
+                pop.appendChild(h('strong',{class:'ov-config-weight-heading',text:'Configured Weights'}));
+                validArray(policy.criteria).forEach(function(c){
+                    pop.appendChild(h('div',{class:'ov-popover-row'},[
+                        h('span',{text:criterionLabel(c)}),
+                        h('code',{text:number(c.weight)===null?'—':String(c.weight)})]));
+                });
+            }
             wrap.appendChild(b);wrap.appendChild(pop);bondNode.appendChild(wrap);
             attachPopover(b,pop);
             flow.appendChild(bondNode);
@@ -477,6 +497,11 @@
                 });
             });
         }
+        if(first && policy){
+            missingCriteria(policy).forEach(function(c){
+                visible.push({_missing:true,criterion:c,physical:{},observed:{}});
+            });
+        }
         function memberOrder(m) {
             var ref = first ? (m.physical || {}) : {uid:m.uid};
             var path = validArray(topo.physical).filter(function (p) {return p.uid === ref.uid;})[0];
@@ -491,11 +516,11 @@
             var ref = first ? m.physical || {} : {state:'resolved',uid:m.uid};
             var path = phys.filter(function (p) { return p.uid === ref.uid; })[0] ||
                 validArray(topo.hidden_physical).filter(function (p) { return p.uid === ref.uid; })[0];
-            var name = path ? txt(path.display_name, path.uid) : 'Unresolved physical WAN';
+            var name = m._missing ? criterionLabel(m.criterion) : path ? txt(path.display_name, path.uid) : 'Unresolved physical WAN';
             var observed = first ? m.observed || {} : path && path.observed || {};
             var attached = String(observed.link_attach_state || '').toLowerCase() === 'attached';
             var good = first ? attached : maybeStatus(observed) === 'connected';
-            var state = m._expected ? 'Not attached to WBOND' :
+            var state = m._missing ? (m.criterion.expected_resolution==='no_matching_wan'?'No matching WAN connection':'Matching WAN unverified') : m._expected ? 'Not attached to WBOND' :
                 first ? txt(observed.link_attach_state,'Unknown') : pathState(path || m);
             var overlay = m.overlay && m.overlay.state === 'resolved' ?
                 validArray(topo.overlays).filter(function (o) {return o.uid === m.overlay.uid;})[0] : null;
@@ -503,7 +528,7 @@
             // Prefer the overlay's reported UID when available; never synthesize a name.
             var sdwanTunnel = overlay ? (overlay.uid || overlay.iface) : null;
             if (sdwanTunnel === m.tunnel_iface) { sdwanTunnel = null; }
-            var rows = first ? [['Expected from policy',m._expected ? 'Yes — no runtime member' : (policy ? 'See configured criteria' : 'Unverified')],['Bond tunnel',m.tunnel_iface],
+            var rows = first ? [['Expected from policy',m._missing ? 'Yes — '+state : m._expected ? 'Yes — no runtime member' : (policy ? 'See configured criteria' : 'Unverified')],['Bond tunnel',m.tunnel_iface],
                 ['SD-WAN tunnel',sdwanTunnel],
                 ['Physical interface',m.reported_intf_name]] :
                 [['Physical interface',m.uid]];
@@ -511,7 +536,7 @@
             var btn = h('button', {type:'button',class:'ov-iconbtn', text:'i','aria-label':'Details for '+name});
             var pop = makePopover(name, rows);
             wrap.appendChild(btn); wrap.appendChild(pop); attachPopover(btn,pop);
-            members.appendChild(h('div', {class:'ov-node ov-member'}, [
+            members.appendChild(h('div', {class:'ov-node ov-member'+(m._missing?' ov-member-missing':'')}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'},
                     [h('i', {class:'fas fa-'+ (path && path.kind === 'ethernet' ? 'ethernet' : 'signal')})]),
                 h('div', {class:'ov-member-info'}, [
@@ -520,6 +545,21 @@
                 wrap]));
         });
         flow.appendChild(members); container.appendChild(flow);
+        if(first){
+            var represented={};
+            visible.forEach(function(m){var uid=(m.physical||{}).uid;if(uid)represented[uid]=true;});
+            var outside=phys.filter(function(p){return !represented[p.uid] && maybeStatus(p.observed)==='connected';});
+            if(outside.length){
+                var group=h('div',{class:'ov-outside-wans'},[
+                    h('strong',{text:policy?'Connected WANs outside this bond':'Connected WANs not observed in this bond'})]);
+                outside.forEach(function(p){
+                    group.appendChild(h('div',{class:'ov-outside-wan'},[
+                        h('span',{text:p.display_name||p.uid}),
+                        h('span',{class:'ov-muted',text:'Connected · Not attached'})]));
+                });
+                container.appendChild(group);
+            }
+        }
         container.appendChild(this._paths(phys, validArray(topo.overlays),
             (this.snapshot || {}).swans, first));
         // Draw continuous, rounded paths from actual card positions, not CSS arrows.
@@ -714,6 +754,12 @@
                     observed:{}});
             });
         });
+        if(config){
+            missingCriteria(config).forEach(function(c){
+                displayMembers.push({_missing:true,physical_display_name:criterionLabel(c),
+                    missing_state:c.expected_resolution==='no_matching_wan'?'No matching WAN':'Match unverified',observed:{}});
+            });
+        }
         if (!displayMembers.length) {
             content.appendChild(h('p',{class:'ov-muted',text:'No configured or runtime WBOND members reported.'}));
             return panel('WBOND Snapshot',content);
@@ -757,8 +803,7 @@
             ['Relationship','NCOS assigns runtime baselines using its configured bonding policy; the general allocation formula has not been verified.']];
         if(config){
             validArray(config.criteria).forEach(function(c){
-                var label=c.form==='profile'?c.profile_name:
-                    c.form==='type'?c.type_value:'Unresolved criterion';
+                var label=criterionLabel(c);
                 explanation.push(['Policy criterion: '+txt(label,'Unknown'),fmt(c.weight)]);
             });
         }else{
@@ -787,7 +832,7 @@
             var member=h('div',{class:'ov-weight-member'},[
                 h('div',{class:'ov-weight-member-name'},[
                     h('span',{class:'ov-weight-dot',style:'background:'+color}),
-                    h('span',{text:label+(m._expected?' · Not attached':'')})])
+                    h('span',{text:label+(m._missing?' · '+m.missing_state:m._expected?' · Not attached':'')})])
             ]);
             vals.forEach(function (v,j) {
                 member.appendChild(h('div',{class:'ov-weight-metric'},[
@@ -824,7 +869,7 @@
             // A disconnected Ethernet interface must not appear just because
             // its historical byte counter continues incrementing.
             var q=maybeStatus(p.observed)==='connected' && measurements.length===1 ? measurements[0] : null;
-            q=q||{};
+            if(!q || number(q.epoch)===null || (number(q.latency_ms)===null && number(q.jitter_ms)===null))return;
             count+=1;
             body.appendChild(h('tr',{},[
                 cell(p.display_name || p.uid),
