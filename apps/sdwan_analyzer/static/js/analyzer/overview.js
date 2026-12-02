@@ -894,6 +894,19 @@
                 }
             });
         });
+        validArray((this.wbondConfig || {}).configured).forEach(function(c) {
+            var assoc=c.association||{};
+            if(assoc.state==='candidate' && assoc.runtime_bond_iface && c.name) {
+                names[assoc.runtime_bond_iface]=c.name;
+            }
+        });
+        validArray((this.wbond || {}).bonds).forEach(function(b) {
+            validArray(b.members).forEach(function(m) {
+                if(m.tunnel_iface && m.physical_display_name) {
+                    names[m.tunnel_iface]=m.physical_display_name;
+                }
+            });
+        });
         entries.forEach(function(e){
             var details=e.details||{},weightChange=e.kind==='bond_weight_adjustment';
             var changes=weightChange?validArray(details.changed_members):[];
