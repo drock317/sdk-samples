@@ -93,6 +93,30 @@ def test_wbond_membership_journal():
           'membership differences are not misreported as attachment transitions')
 
 
+def test_bond_configuration_version_events():
+    print('test_bond_configuration_version_events')
+    ts = 1796140000
+    sink = journal.Journal(ts-60, ts+300)
+    before = {'config_id': 'bond-1', 'name': 'Business Bond',
+              'operating_mode': 'static', 'criteria': []}
+    after = dict(before, operating_mode='dynamic')
+    sink.merge_bond_config_versions([
+        {'version': 1, 'ts': ts, 'payload': {'bonds': [before]}},
+        {'version': 2, 'ts': ts+60, 'payload': {'bonds': [after]}}])
+    entries = sink.result({'truncated': False})['entries']
+    changes = [e for e in entries if e['kind'] == 'bond_config_change']
+    check(len(changes) == 1 and changes[0]['subject'] == 'Business Bond',
+          'retained WBOND policy versions yield one named change event')
+    check(changes[0]['details']['previous_mode'] == 'static' and
+          changes[0]['details']['current_mode'] == 'dynamic',
+          'configuration journal preserves old and new mode values')
+    sink.merge_bond_config_versions([
+        {'version': 1, 'ts': ts, 'payload': {'bonds': [before]}}])
+    check(len(sink.result({'truncated': False})['entries']) == 1,
+          'first retained config version is not a fabricated change')
+
+
 TESTS = [test_configuration_membership_independent_of_runtime,
          test_carrier_diagnostics_and_empty_sim,
-         test_wbond_membership_journal]
+         test_wbond_membership_journal,
+         test_bond_configuration_version_events]
