@@ -424,3 +424,19 @@
     stroke-dasharray:5 3;
     pointer-events:none;
 }
+
+/* v1.0.12: one compact date-range/hover readout replaces the redundant
+ * recorded/displayed diagnostics and the permanent empty inspector card. */
+.ov-direction-select {width:6.8rem;min-width:6.8rem;font-size:.79rem;}
+.ov-chart-host .ov-chart-readout {
+    min-height:1.3rem;
+    margin:.25rem 0 .4rem;
+    padding:0;
+    border:0;
+    box-shadow:none;
+    background:transparent;
+    color:var(--ov-muted);
+    font-size:.78rem;
+    line-height:1.5;
+    overflow-wrap:anywhere;
+}
