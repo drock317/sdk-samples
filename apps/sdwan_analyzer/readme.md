@@ -1109,3 +1109,25 @@ router experienced no change of any kind.
 - Journal merges latest cached NCOS steering events and stored events by native time, displays older out-of-window events only as context, and records material (>=15 control-weight units) observed WBOND weight shifts without pretending they are NCOS events or traffic percentages.
 - Reports scanned observations and empty-history coverage. Collector cadence and NCOS configuration remain unchanged.
 - NCM requires a new package version for an upload. Version 1.0.11 replaces the deployed 1.0.10.
+
+### Next validation batch — journal containment and WBOND weight terminology
+
+- The 24-hour journal keeps event rows inside a bounded scrollable list
+  (maximum height 24rem). The explanatory note remains below the list.
+  This overrides the generic popover/table overflow behavior that previously
+  caused event rows to escape the journal card.
+- The WBOND Snapshot displays runtime member Baseline, Live Download and
+  Live Upload only. Configured policy selection criteria and their weights
+  remain available through the Baseline information control, not a repeated
+  table below the runtime members.
+- `config/sdwan_adv/wan_bonding[].members[].weight` is a configured
+  *selection criterion* weight. `status/wan/bonding` runtime
+  `members_list[].config_weight` is the baseline assigned to a particular
+  member, while `ds_weight` and `us_weight` are current runtime values.
+  These are separate fields at different stages of the control model.
+  Configuration influences runtime allocation, but the exact general
+  criterion-to-member distribution algorithm is not yet verified.
+  A single criterion can match several runtime members. Do not equate
+  configured criterion weights and runtime member baselines, even when
+  specific lab configurations display identical numbers.
+- A new NCM upload after installed v1.0.11 requires v1.0.12 or higher.
