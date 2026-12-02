@@ -440,3 +440,7 @@
     line-height:1.5;
     overflow-wrap:anywhere;
 }
+
+/* Match the physical interface cards: bond info at the rightmost edge. */
+.ov-topology .ov-bond > .ov-popover-wrap {margin-left:auto;align-self:center;}
+.ov-topology .ov-bond > .ov-popover-wrap .ov-iconbtn {display:inline-grid;place-items:center;}
