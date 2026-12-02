@@ -7,6 +7,12 @@ on:
     paths:
       - 'apps/sdwan_analyzer/**'
       - '.github/workflows/sdwan-analyzer-ci.yml'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'apps/sdwan_analyzer/**'
+      - '.github/workflows/sdwan-analyzer-ci.yml'
   workflow_dispatch:
 
 permissions:
