@@ -181,7 +181,7 @@
         this.snapshot = null; this.topology = null; this.wbond = null; this.wbondConfig = null; this.dayMeta = null;
         this.journal = null; this.journalError = null; this.journalHours = 6;
         this.journalToken = 0;
-        this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1;
+        this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1; this.chartView = null; this.chartFit = null;
         this.hiddenKey = null; this.hiddenUids = [];
         this._topologyObserver = null;
         this._build(); this.reload();
@@ -195,7 +195,7 @@
         this.chartRange.value = this.range;
         this.chartRange.addEventListener('change', function () {
             self.range = self.chartRange.value;
-            self.chartZoom = 1;
+            self.chartZoom = 1; self.chartView = null; self.chartFit = null;
             self.loadChart();
         });
         this.refresh = U.button('Refresh', function () { self.reload(); });
@@ -903,15 +903,14 @@
         this.chartZoomOut.disabled=true;
         this.chartZoomReset.disabled=true;
         this.chartZoomIn.addEventListener('click',function(){
-            self.chartZoom=Math.min(64,self.chartZoom*2);
-            self._drawChart(self.chartFrom,self.chartTo);
+            self._zoomChart(0.5);
         });
         this.chartZoomOut.addEventListener('click',function(){
-            self.chartZoom=Math.max(1,self.chartZoom/2);
-            self._drawChart(self.chartFrom,self.chartTo);
+            self._zoomChart(2);
         });
         this.chartZoomReset.addEventListener('click',function(){
-            self.chartZoom=1;self._drawChart(self.chartFrom,self.chartTo);
+            self.chartZoom=1;self.chartView=null;
+            self._drawChart(self.chartFrom,self.chartTo);
         });
         var controls=h('div',{class:'ov-history-controls'},[
             h('label',{for:'ov-chart-time-range',text:'History window'}),this.chartRange,
@@ -920,7 +919,7 @@
         var content=h('div',{class:'ov-chart-content'},[
             h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend]),
             h('p',{class:'ov-chart-foot',text:
-                'RX throughput from recorded counter intervals. Click a series to focus or restore all; zoom to inspect recent measurements. Different traffic layers are not additive.'})
+                'RX throughput from recorded counter intervals. Drag across the chart to zoom into any time period; use +/− to zoom around the current view, or Fit to reset. Click a series to focus. Traffic layers are not additive.'})
         ]);
         return panel('Interface Throughput',content,controls);
     };
@@ -987,6 +986,23 @@
         }).catch(function (err) { if (token === self.chartToken) { U.clear(self.chartHost);
             self.chartHost.appendChild(h('p',{class:'ov-loading',text:'Throughput history unavailable: '+A.describe(err)})); } });
     };
+    // Browser-only viewport adjustment. The available series stays in memory;
+    // adjusting the visible axes never calls the analytics API or NCOS.
+    Overview.prototype._zoomChart = function (factor) {
+        var fit=this.chartFit;
+        if (!fit || !this.series || !this.series.length) {return;}
+        var current=this.chartView || {from:fit.from,to:fit.to},
+            center=(current.from+current.to)/2,
+            span=Math.min(fit.to-fit.from,Math.max(30,
+                (current.to-current.from)*factor));
+        var left=Math.max(fit.from,Math.min(fit.to-span,center-span/2));
+        var right=left+span;
+        this.chartView=(span>=fit.to-fit.from-0.001) ?
+            null : {from:left,to:right};
+        this.chartZoom=span>=fit.to-fit.from-0.001?1:
+            (fit.to-fit.from)/span;
+        this._drawChart(this.chartFrom,this.chartTo);
+    };
     Overview.prototype._drawChart = function (from, to) {
         var self = this, series = this.series;
         U.clear(this.chartHost); U.clear(this.chartLegend);
@@ -1020,15 +1036,22 @@
                 zoomed = true;
             }
         }
-        var fittedFrom=plotFrom,fittedTo=plotTo;
-        if (this.chartZoom>1 && measured.length) {
-            var zoomWidth=Math.max(60,(fittedTo-fittedFrom)/this.chartZoom);
-            plotFrom=Math.max(fittedFrom,fittedTo-zoomWidth);
-            plotTo=fittedTo;zoomed=true;
+        this.chartFit={from:plotFrom,to:plotTo};
+        if (this.chartView && measured.length) {
+            var left=Math.max(plotFrom,Math.min(plotTo-30,this.chartView.from));
+            var right=Math.min(plotTo,Math.max(left+30,this.chartView.to));
+            if (right-left>=30 && right-left<plotTo-plotFrom) {
+                plotFrom=left;plotTo=right;zoomed=true;
+            } else {
+                this.chartView=null;
+            }
         }
-        if (this.chartZoomIn) {this.chartZoomIn.disabled=this.chartZoom>=64||!measured.length;}
-        if (this.chartZoomOut) {this.chartZoomOut.disabled=this.chartZoom<=1;}
-        if (this.chartZoomReset) {this.chartZoomReset.disabled=this.chartZoom<=1;}
+        var zoomSpan=this.chartFit.to-this.chartFit.from;
+        var visibleSpan=plotTo-plotFrom;
+        this.chartZoom=visibleSpan>0?zoomSpan/visibleSpan:1;
+        if (this.chartZoomIn) {this.chartZoomIn.disabled=!measured.length||visibleSpan<=30;}
+        if (this.chartZoomOut) {this.chartZoomOut.disabled=!this.chartView;}
+        if (this.chartZoomReset) {this.chartZoomReset.disabled=!this.chartView;}
         // Rescale the Y-axis for the actual plotted interval and focused
         // interface; never use an invisible series peak to flatten the view.
         var max=0;
