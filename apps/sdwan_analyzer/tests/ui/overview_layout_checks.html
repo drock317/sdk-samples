@@ -126,7 +126,7 @@
             last_ncos_event:{timestamp:t-90000,source:'NCOS',
                 subject:'Older policy',summary:'Policy registered',details:{}}};
         instance._renderEvents();
-        check(instance.eventsHost.textContent.indexOf('Last NCOS event (outside selected window)')>=0 &&
+        check(instance.eventsHost.textContent.indexOf('Last NCOS event')>=0 &&
             instance.eventsHost.textContent.indexOf('Older policy')>=0,
             'older cached event is visible as historical context, never in-window activity');
         instance.journal={entries:Array.from({length:30},function(_,i){
@@ -248,6 +248,20 @@
             hit=svg.querySelector('.ov-chart-hit'),
             box=svg.getBoundingClientRect(),left=box.left+box.width*.34,
             right=box.left+box.width*.67,y=box.top+box.height*.4;
+        function inspectAt(fraction){
+            hit.dispatchEvent(new PointerEvent('pointermove',{
+                pointerType:'mouse',clientX:box.left+box.width*fraction,clientY:y,bubbles:true}));
+            var tip=instance.chartHost.querySelector('.ov-chart-tooltip'),
+                marker=svg.querySelector('.ov-chart-marker');
+            var point=box.left+Number(marker.getAttribute('x1'))/760*box.width;
+            var bounds=tip.getBoundingClientRect();
+            return {shown:!tip.hidden,point:point,bounds:bounds};
+        }
+        var early=inspectAt(.25),late=inspectAt(.98);
+        check(early.shown && early.bounds.left>early.point,
+            'left-side hover displays tooltip to the right of measured point');
+        check(late.shown && late.bounds.right<late.point,
+            'right-side hover displays tooltip to the left of measured point');
         hit.dispatchEvent(new PointerEvent('pointerdown',{
             pointerId:7,pointerType:'mouse',button:0,clientX:left,clientY:y,bubbles:true}));
         hit.dispatchEvent(new PointerEvent('pointermove',{
@@ -301,6 +315,9 @@
             check(timerDelay===63000 && !instance.nextRefresh.hidden &&
                 instance.nextRefresh.textContent.includes('Next refresh:'),
                 'nested collector schedule arms refresh using router clock');
+            check(Math.abs(instance.autoLabel.getBoundingClientRect().top-instance.refresh.getBoundingClientRect().top)<2 &&
+                Math.abs(instance.autoLabel.getBoundingClientRect().height-instance.refresh.getBoundingClientRect().height)<2,
+                'refresh pills stay aligned when timestamp is visible');
             timerCallback();
             check(refreshCalls===1,'scheduled timer refreshes browser');
             instance.autoRefresh.checked=false;
@@ -331,8 +348,19 @@
             missing.textContent.includes('No matching WAN connection'),
             'configured carrier appears even with no matching physical WAN');
         check(!!outside && outside.textContent.includes('T-Mobile SIM1') &&
-            outside.textContent.includes('Outside configured bond'),
+            !!outside.querySelector('.ov-popover') &&
+            outside.querySelector('.ov-popover').textContent.includes('Outside configured bond') &&
+            !outside.querySelector('.ov-member-info').textContent.includes('Outside configured bond'),
             'connected unconfigured WAN appears in topology outside bond');
+        check(!!outside.querySelector('button[aria-label="Details for T-Mobile SIM1"]'),
+            'independent WAN has the standard detail trigger');
+        instance.mount.style.width='540px';
+        var flow=instance.topSection.querySelector('.ov-topology');
+        check(getComputedStyle(flow).flexDirection==='column' &&
+            Array.from(flow.querySelectorAll('.ov-node')).every(function(node){
+                return node.getBoundingClientRect().right<=flow.getBoundingClientRect().right+1;
+            }), 'topology responds to content width without clipping WAN cards');
+        instance.mount.style.width='';
         check(!!instance.topSection.querySelector('.ov-bond-degraded'),
             'confirmed missing configured carrier degrades topology health');
         var snapshotCard=instance.main.querySelector('.ov-weight-dashboard');
