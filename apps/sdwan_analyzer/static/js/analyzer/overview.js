@@ -870,6 +870,7 @@
             var button=h('button',{type:'button',class:'ov-iconbtn',text:'i',
                 'aria-label':'Journal entry details'});
             var pop=makePopover(popTitle,rows,description);
+            if(weightChange && changes.length){pop.classList.add('ov-journal-weights');}
             wrap.appendChild(button);wrap.appendChild(pop);
             row.lastChild.appendChild(document.createTextNode(' '));
             row.lastChild.appendChild(wrap);attachPopover(button,pop);
