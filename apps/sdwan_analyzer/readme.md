@@ -1166,3 +1166,20 @@ The existing interface focus and RX/TX inspector remain available.
   `Displayed axis:` explanatory labels are removed.
 - The existing non-additive accounting and counter-validity rules are
   unchanged: a null/invalid RX or TX interval is not plotted as zero.
+
+### WBOND journal weight changes — readable interface details
+
+A `bond_weight_adjustment` event summarizes its direction and number of
+affected members instead of only the largest numeric change. Its tooltip
+lists each changed runtime member by the current topology's physical WAN
+display name (falling back to the original member UID if unresolved),
+the download/upload direction, and the precise previous and current
+control-weight values with their signed difference. The observation
+start/end are presented separately. The raw `changed_members` JSON is
+not displayed.
+
+The journal continues to record **one event per bond per qualifying
+observation**, even if multiple member weights change together. Values
+are NCOS control weights, not shares of traffic or bandwidth. The values
+come from observations and do not establish *why* NCOS changed them or
+the exact time of a change between collections.
