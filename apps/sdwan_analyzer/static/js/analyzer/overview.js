@@ -381,6 +381,22 @@
         var configuredName = policy && policy.name;
         if (first) {
             var health = bondHealth(first);
+            if (policy && health.kind !== 'down') {
+                var configuredUids = {}, runtimeUids = {};
+                validArray(policy.criteria).forEach(function(c) {
+                    validArray(c.expected_members).forEach(function(e) {
+                        if(e.physical_uid)configuredUids[e.physical_uid]=true;
+                    });
+                });
+                validArray(first.members).forEach(function(m) {
+                    if((m.physical || {}).uid)runtimeUids[m.physical.uid]=true;
+                });
+                var missing = Object.keys(configuredUids).filter(function(uid) {
+                    return !runtimeUids[uid];
+                });
+                if(missing.length)health = {kind:'degraded',text:'Degraded',
+                    reason:missing.length+' configured WAN(s) not attached'};
+            }
             bondNode = h('div', {class: 'ov-node ov-bond ov-bond-' + health.kind}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'}, [h('i', {class:'fas fa-link'})]),
                 h('div', {}, [
