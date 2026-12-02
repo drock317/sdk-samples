@@ -1235,14 +1235,43 @@ def test_scheduled_config_reconcile():
     clock = _Clock()
     svc = _fresh(clock)
     with _fake_collectors() as fc:
+        def policy(carrier):
+            return [{'_id_': 'bond-1', 'name': 'ETH+CELL',
+                     'dynamic_weight': False, 'members': [
+                         {'trigger_string': 'type|is|ethernet', 'weight': 75},
+                         {'trigger_string': 'carrid|roughly contains|'+carrier+
+                          '%type|is|mdm%service_type|is|5G', 'weight': 25}]}]
+        fc.overrides['wan_bonding_cfg'] = policy('ATT')
         svc.collect_startup()
+        before = svc.query_wbond_config()
+        check('ATT%' in json.dumps(before['configured']),
+              'startup sees original ATT policy')
+        fc.overrides['wan_bonding_cfg'] = policy('TMO')
+        clock.t += 60
+        obs = svc.collect_scheduled()
+        after = svc.query_wbond_config()
+        check('TMO%' in json.dumps(after['configured']) and
+              'ATT%' not in json.dumps(after['configured']),
+              'next scheduled sample replaces obsolete carrier criterion')
+        check(obs['config_versions']['wan_bonding_config']['version'] ==
+              before['config_version']['version'] + 1,
+              'carrier change creates a new configuration version')
+        check('identities_ip' not in fc.calls[1] and
+              fc.calls[1].count('wan_bonding_cfg') == 1,
+              'scheduled sample reads bond config once, skips other static config')
+        clock.t += 60
         svc.collect_scheduled()
-        check('identities_ip' not in fc.calls[1],
-              'scheduled sample skips static config reads')
+        check(len(svc._config_store.versions('wan_bonding_config')) == 2,
+              'unchanged bond config does not create duplicate versions')
         clock.t += 3600
         svc.collect_scheduled()
-        check('identities_ip' in fc.calls[2],
-              'config re-read on ~60 min reconciliation')
+        check('identities_ip' in fc.calls[-1] and
+              fc.calls[-1].count('wan_bonding_cfg') == 1,
+              'hourly reconciliation reads other config without duplicate bond read')
+        fc.overrides['wan_bonding_cfg'] = policy('ATT')
+        svc.refresh('overview')
+        check('ATT%' in json.dumps(svc.query_wbond_config()['configured']),
+              'manual Overview refresh also replaces current bond policy')
 
 
 def test_manual_refresh_targeted():
