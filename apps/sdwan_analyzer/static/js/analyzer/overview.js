@@ -1078,10 +1078,12 @@
             var details=previous.details||{};
             context=h('div',{class:'ov-journal-last-known'},[
                 h('strong',{text:'Last NCOS event (outside selected window)'}),
-                h('span',{text:clock12(previous.timestamp,true)+' · '+
-                    txt(previous.subject,'Unnamed rule')}),
-                h('span',{text:txt(previous.summary,'Steering event')}),
-                h('span',{class:'ov-muted',text:'Historical context only; this event is not counted as a change within the selected window.'})
+                h('table',{class:'ov-table ov-journal-table'},[
+                    h('thead',{},[h('tr',{},['Time','Source','Subject','Observed change'].map(function(v){return h('th',{text:v});}))]),
+                    h('tbody',{},[h('tr',{},[cell(clock12(previous.timestamp,true)),
+                        cell(previous.source||'NCOS'),cell(names[previous.subject]||previous.subject),
+                        cell(previous.summary,'ov-wrap')])])]),
+                h('span',{class:'ov-muted',text:'Historical context only; not counted as a change within the selected window.'})
             ]);
         }
         var observed=number(j.recorded_observations);
