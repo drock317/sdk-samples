@@ -378,7 +378,7 @@
                 (c.association || {}).runtime_bond_iface === first.iface;
         });
         var policy = matchedConfig.length === 1 ? matchedConfig[0] : null;
-        var configuredName = policy && policy.bond && policy.bond.name;
+        var configuredName = policy && policy.name;
         if (first) {
             var health = bondHealth(first);
             bondNode = h('div', {class: 'ov-node ov-bond ov-bond-' + health.kind}, [
@@ -660,7 +660,7 @@
         }
         var mode = config ? config.operating_mode : null;
         var header = h('div',{class:'ov-weight-header'},[
-            h('span',{class:'ov-weight-subhead',text:(config && config.bond && config.bond.name || 'WAN Bond')+' • '+members.length+' runtime members'}),
+            h('span',{class:'ov-weight-subhead',text:(config && config.name || 'WAN Bond')+' • '+members.length+' runtime members'}),
             h('span',{class:'ov-weight-mode',text:mode === 'dynamic' ? 'Dynamic weights' :
                 mode === 'static' ? 'Static weights' : 'Mode unverified'})
         ]);
