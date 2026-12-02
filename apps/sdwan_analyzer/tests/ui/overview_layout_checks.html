@@ -196,7 +196,10 @@
         }
         instance.series=instance._chartInterfaces().map(function(choice,i){
             return {uid:choice.uid,label:choice.label,color:choice.color,
-                intervals:[iv(t-120,t-60,1000+i*300,220+i*150),
+                intervals:[iv(t-3600,t-3540,800+i*300,180+i*150),
+                    iv(t-2700,t-2640,900+i*300,200+i*150),
+                    iv(t-1800,t-1740,1100+i*300,250+i*150),
+                    iv(t-120,t-60,1000+i*300,220+i*150),
                     iv(t-60,t,1400+i*300,400+i*150)]};
         });
         instance._drawChart(t-3600,t);
@@ -253,7 +256,7 @@
                 pointerType:'mouse',clientX:box.left+box.width*fraction,clientY:y,bubbles:true}));
             var tip=instance.chartHost.querySelector('.ov-chart-tooltip'),
                 marker=svg.querySelector('.ov-chart-marker');
-            var point=box.left+Number(marker.getAttribute('x1'))/760*box.width;
+            var point=box.left+Number(marker.getAttribute('x1'))/svg.viewBox.baseVal.width*box.width;
             var bounds=tip.getBoundingClientRect();
             return {shown:!tip.hidden,point:point,bounds:bounds};
         }
