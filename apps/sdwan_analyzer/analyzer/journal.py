@@ -64,6 +64,7 @@ class Journal(object):
         self._wan_prev = {}
         self._bond_prev = {}
         self._member_prev = {}
+        self._observed_bonds = {}
         self._weight_prev = {}
         self.latest_ncos_event = None
 
@@ -108,10 +109,13 @@ class Journal(object):
 
         bonds = obs.get('wbond')
         if isinstance(bonds, list):
+            seen_members = set()
+            seen_bonds = set()
             for bond in bonds:
                 if not isinstance(bond, dict) or not bond.get('iface'):
                     continue
                 iface = bond['iface']
+                seen_bonds.add(iface)
                 state = bond.get('link_state')
                 if state and state != 'unknown':
                     old = self._bond_prev.get(iface)
@@ -128,7 +132,19 @@ class Journal(object):
                     if not mid or not state or state == 'unknown':
                         continue
                     key = (iface, mid)
+                    seen_members.add(key)
                     old = self._member_prev.get(key)
+                    if old is None and iface in self._observed_bonds:
+                        self._add({
+                            'timestamp': ts, 'kind': 'bond_member_appeared',
+                            'source': 'Observed', 'subject': _value(mid),
+                            'summary': 'WBOND member appeared',
+                            'time_semantics': 'between_observations',
+                            'details': {'bond_interface': iface,
+                                        'member_uid': mid,
+                                        'detected_ts': ts,
+                                        'previous_observed_ts': self._observed_bonds[iface]}
+                        }, ('member_appeared', iface, mid, ts))
                     if old and old[0] != state:
                         self._transition('bond_member', _value(mid), old,
                             state, ts, 'Attachment: {} → {}'.format(old[0], state),
@@ -187,6 +203,25 @@ class Journal(object):
                                     'across_gap': False}
                             }, ('weight', iface, ts))
                     self._weight_prev[iface] = (ts, current)
+            # Compare membership only for bonds present in both observations.
+            # A missing or failed WBOND read must never create removals.
+            for key in list(self._member_prev):
+                iface, mid = key
+                if iface not in seen_bonds or key in seen_members:
+                    continue
+                last_seen = self._member_prev[key]
+                if 0 < ts - last_seen[1] <= MAX_TRANSITION_GAP_S:
+                    self._add({
+                        'timestamp': ts, 'kind': 'bond_member_disappeared',
+                        'source': 'Observed', 'subject': _value(mid),
+                        'summary': 'WBOND member no longer reported',
+                        'time_semantics': 'between_observations',
+                        'details': {'bond_interface': iface, 'member_uid': mid,
+                                    'previous_observed_ts': last_seen[1],
+                                    'detected_ts': ts}
+                    }, ('member_disappeared', iface, mid, ts))
+                del self._member_prev[key]
+            self._observed_bonds = {iface: ts for iface in seen_bonds}
 
     def _add_steering_events(self, events, collected_ts, timestamp_field):
         """Merge raw latest-cache and compact stored NCOS events by native epoch.
