@@ -285,3 +285,23 @@ inactive-WAN relationships (topology, WBOND), resolved and unresolved
 overlays, steering references, historical continuity after a name change,
 contradictory indicators, malformed input, catalog handling, snapshot and API
 contracts, privacy, and version sync (`package.ini` = `analyzer.VERSION`).
+
+
+## Captive modem transport bridges (v1.0.17)
+
+The identity layer exports `transport_role` and `overview_throughput_eligible`.
+An Ethernet bridge is excluded from the Overview throughput selection only
+when every explicitly reported bridge port is labelled Captive Modem,
+connection_state is disconnected, and both IP information objects are empty.
+No controller model, modem model or port number is hard-coded. Connected,
+mixed-role, or ambiguous Ethernet objects remain eligible; ordinary inactive
+WAN history remains available. Raw inventory and counters are retained for
+engineering diagnostics. The current classification is observation-based;
+legacy historical samples are not retroactively reclassified.
+
+Two R2400 lab captures showed Ethernet bridge cumulative byte deltas within
+1.1% of the combined external modem RX/TX deltas. This supports the transport
+classification, not an exact counter-accounting formula. Internal-modem-
+dominant traffic remains untested. Control weights, flow counts, physical
+byte distribution and overlay byte distribution are distinct measurements.
+No raw device dumps or subscriber identifiers are retained in this document.
