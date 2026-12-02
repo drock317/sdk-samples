@@ -602,7 +602,7 @@ REFRESH_GROUPS = {
     'steering': _STEERING_KEYS + STEERING_DEP_KEYS,
     'bonding': ('wan_devices', 'wan_bonding', 'wan_bonding_cfg'),
     'wan_paths': ('wan_devices', 'primary_device', 'swans', 'qoe'),
-    'overview': RUNTIME_KEYS,
+    'overview': RUNTIME_KEYS + ('wan_bonding_cfg',),
     'loadbalancers': EXPENSIVE_RUNTIME_KEYS,
 }
 
