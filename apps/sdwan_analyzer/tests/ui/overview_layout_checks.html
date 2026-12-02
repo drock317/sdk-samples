@@ -26,7 +26,7 @@
         }
         var bond={iface:'gres_wb0-hub0',display_name:'Bonded WAN',
             wbond_device:{state:'resolved',uid:'wbond-wbond0_hub0'},
-            observed:{link_state:'up',reported_member_count:2},
+            observed:{link_state:'up',bonding_mode:'GRE',reported_member_count:2},
             members:[member('mdm-a','gres-a'),member('mdm-b','gres-b')]};
         var topo={physical:physical,overlays:[
             {uid:'sdwan-a',underlay:{state:'resolved',uid:'mdm-a'}},
@@ -45,7 +45,7 @@
         instance._topologyObserver=null;instance.snapshot=snapshot;
         instance.topology=topo;instance.wbond={data_state:'fresh',bonds:[bond]};
         instance.wbondConfig={configured:[{association:{state:'candidate',
-            runtime_bond_iface:'gres_wb0-hub0'},operating_mode:'static',
+            runtime_bond_iface:'gres_wb0-hub0'},name:'CELL ONLY',operating_mode:'static',
             criteria:[{form:'type',type_value:'ethernet',weight:50},
                       {form:'profile',profile_name:'Cellular WANs',weight:50}]}]};
         instance.dayMeta={observations_today:3,count_complete:true};
@@ -53,10 +53,18 @@
         var bondNode=instance.topSection.querySelector('.ov-bond'),
             bondPopover=bondNode.querySelector('.ov-popover[aria-label="Bonded WAN details"]');
         var bondRows=bondPopover?Array.from(bondPopover.querySelectorAll('.ov-popover-row')):[];
-        check(bondRows.length===7 &&
+        check(bondRows.length===6 &&
             bondRows.map(function(row){return row.firstChild.textContent;}).join('|')===
-                'Bond interface|Link state|Bonding mode|Configured bond name|Policy weight mode|Configured criterion: ethernet|Configured criterion: Cellular WANs',
+                'Bond interface|Link state|Bonding mode|Operation mode|Ethernet|Cellular WANs',
             'Bond details retain runtime fields and separate configured policy fields');
+        check(bondNode.textContent.includes('Bonded WAN – CELL ONLY') &&
+            bondPopover.querySelectorAll('.ov-config-weight-heading').length===1 &&
+            bondPopover.querySelector('.ov-config-weight-heading').textContent==='Configured Weights',
+            'Bond tile retains its type and name and one configured weight heading');
+        check(!instance.autoRefresh.checked && instance.nextRefresh.hidden &&
+            !!instance.autoLabel.querySelector('.ov-switch-track') &&
+            instance.refresh.classList.contains('ov-refresh-pill'),
+            'auto refresh defaults off and uses pill controls');
         check(!!bondPopover && !bondPopover.querySelector('p.ov-muted') &&
             !/flow|reported members|NCM\/NCX/i.test(bondPopover.textContent),
             'Bond details omit flow/member counters and redundant footer');
@@ -142,10 +150,10 @@
             'full-width topology exists in its own section');
         check(instance.topSection.querySelector('.ov-topology-status')!==null,
             'WAN path status is inside topology card');
-        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===3,
-            'WAN status includes all three inventory paths');
-        check(Array.from(instance.topSection.querySelectorAll('.ov-topology-status tbody tr')).some(function(row){return row.cells[0].textContent==='Ethernet WAN' && Array.from(row.cells).slice(2).every(function(cell){return cell.textContent==='—';});}),
-            'disconnected Ethernet is listed without fabricated SWANS measurements');
+        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===2,
+            'WAN status includes the two connected measured paths');
+        check(!instance.topSection.querySelector('.ov-topology-status').textContent.includes('Ethernet WAN'),
+            'disconnected Ethernet is excluded from measured path status');
         check(instance.main.classList.contains('ov-analysis-columns') &&
             instance.main.children.length===2 &&
             instance.main.children[0].classList.contains('ov-analysis-stack') &&
@@ -180,7 +188,7 @@
             instance.stats.firstChild.querySelector('details').open,
             'KPI count updates and picker remains open after toggling visibility');
         check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===2 &&
-            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===3,
+            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===2,
             'hiding a KPI entry never removes an active topology member or SWANS measurement');
         instance.chartFrom=t-3600;instance.chartTo=t;
         function iv(start,end,rx,tx){
@@ -269,10 +277,42 @@
         instance._render();
         check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===5,
             'topology grows to five active members without fixed-card assumptions');
-        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===6,
-            'integrated path table grows with all six physical WANs');
+        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===5,
+            'integrated path table grows with five measured physical WANs');
         check(instance._chartInterfaces().length===7,
             'WBOND and six physical interfaces appear as separate chart choices');
+        // R1900: configured carrier has no matching physical WAN; a connected
+        // different carrier is independent of the bond, never a runtime member.
+        topo.physical=[phys('ethernet-wan','Ethernet WAN',true),phys('mdm-b','T-Mobile SIM1',true)];
+        bond.members=[member('ethernet-wan','gres-eth')];
+        bond.members[0].physical_display_name='Ethernet WAN';
+        bond.observed.reported_member_count=1;
+        instance.wbondConfig.configured[0].name='ETH+CELL';
+        instance.wbondConfig.configured[0].criteria=[
+            {form:'type',type_value:'ethernet',weight:75,expected_resolution:'matched',
+             expected_members:[{physical_uid:'ethernet-wan'}]},
+            {form:'carrier',trigger_string:'carrid|roughly contains|ATT%type|is|mdm%service_type|is|5G',
+             weight:25,expected_resolution:'no_matching_wan',expected_members:[]}];
+        instance._render();
+        var missing=instance.topSection.querySelector('.ov-member-missing'),
+            outside=instance.topSection.querySelector('.ov-member-outside');
+        check(!!missing && missing.textContent.includes('AT&T 5G') &&
+            missing.textContent.includes('No matching WAN connection'),
+            'configured carrier appears even with no matching physical WAN');
+        check(!!outside && outside.textContent.includes('T-Mobile SIM1') &&
+            outside.textContent.includes('Outside configured bond'),
+            'connected unconfigured WAN appears in topology outside bond');
+        check(!!instance.topSection.querySelector('.ov-bond-degraded'),
+            'confirmed missing configured carrier degrades topology health');
+        var snapshotCard=instance.main.querySelector('.ov-weight-dashboard');
+        check(snapshotCard.textContent.includes('AT&T 5G') &&
+            !snapshotCard.textContent.includes('T-Mobile SIM1'),
+            'WBOND snapshot includes missing configured carrier but excludes independent WAN');
+        var missingRow=Array.from(snapshotCard.querySelectorAll('.ov-weight-member')).find(function(row){
+            return row.textContent.includes('AT&T 5G');});
+        check(!!missingRow && Array.from(missingRow.querySelectorAll('.ov-weight-metric strong'))
+            .every(function(v){return v.textContent==='—';}),
+            'missing configured carrier has no invented runtime weights');
     } catch(e) {
         lines.push('FAIL: unexpected browser exception: '+String(e&&e.stack||e));
     }
