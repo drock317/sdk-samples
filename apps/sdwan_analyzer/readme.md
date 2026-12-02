@@ -5,7 +5,7 @@ NCOS routers: WAN paths, SD-WAN interfaces, WAN bonding (WBOND), member
 interfaces, traffic steering, underlay connectivity, cellular state, and how
 these change over time.
 
-> **v1.0.17 release candidate:** Refreshes WBOND configured policy during every scheduled observation and targeted Overview refresh, without increasing other static configuration or Recording polling. Centers steering popovers alongside their triggers with viewport bounds. Adds carrier-policy transition and popup geometry regressions. Extracts the information popover into shared Analyzer UI and styling. Local regression and live acceptance pending.
+> **v1.0.17 release candidate:** Refreshes WBOND configured policy during every scheduled observation and targeted Overview refresh, without increasing other static configuration or Recording polling. Centers steering popovers alongside their triggers with viewport bounds. Adds carrier-policy transition and popup geometry regressions. Extracts the information popover into shared Analyzer UI and styling. Also excludes positively identified captive-only Ethernet transport bridges from Overview throughput while preserving raw inventory and counters. Local regression and live acceptance pending.
 >
 > **v1.0.16:** Removes redundant policy wording from attached WAN details, adds observed SD-WAN overlay and physical interface identifiers to independent WAN details, smooths the independent WAN connector with continuous curves, and reserves space for the Traffic selector caret. Preserves the v1.0.15 auto-refresh and chart hover behavior. Local regression and live validation pending.
 >
