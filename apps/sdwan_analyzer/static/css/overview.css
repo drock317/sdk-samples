@@ -427,7 +427,7 @@
 
 /* v1.0.12: one compact date-range/hover readout replaces the redundant
  * recorded/displayed diagnostics and the permanent empty inspector card. */
-.ov-direction-select {width:8rem;min-width:8rem;font-size:.79rem;padding-right:1.8rem;}
+.ov-history-controls .form-select.ov-direction-select {box-sizing:border-box;width:7.25rem;min-width:7.25rem;flex:0 0 7.25rem;font-size:.79rem;padding:.38rem 1.9rem .38rem .55rem;background-position:right .6rem center;}
 .ov-chart-host .ov-chart-readout {
     min-height:1.3rem;
     margin:.25rem 0 .4rem;
