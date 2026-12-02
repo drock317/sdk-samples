@@ -383,3 +383,33 @@
 @media(max-width:650px) {
     .ov-chart-host .ov-chart-inspector {gap:.3rem .7rem;min-height:4.2rem;}
 }
+
+/* Journal containment: generic popover rules set .ov-table-wrap overflow to
+ * visible. Those popovers use fixed portals, so journal rows must scroll in
+ * their own bounded viewport rather than escaping the parent card. */
+.ov-panel:has(.ov-popover) .ov-journal-list.ov-table-wrap,
+.ov-panel .ov-journal-list.ov-table-wrap {
+    display:block;
+    width:100%;
+    min-width:0;
+    max-width:100%;
+    max-height:24rem;
+    overflow-y:auto;
+    overflow-x:auto;
+    overscroll-behavior:contain;
+}
+.ov-journal-host,.ov-journal {min-width:0;max-width:100%;}
+.ov-journal-table {table-layout:fixed;width:100%;min-width:0;}
+.ov-journal-table th,.ov-journal-table td {box-sizing:border-box;}
+.ov-journal-table td:nth-child(1) {white-space:nowrap;font-variant-numeric:tabular-nums;}
+.ov-journal-table td:nth-child(2) {white-space:normal;overflow-wrap:anywhere;}
+.ov-journal-table td:nth-child(3),.ov-journal-table td:nth-child(4) {
+    white-space:normal;
+    overflow-wrap:anywhere;
+    word-break:normal;
+}
+.ov-journal .ov-muted {position:relative;display:block;clear:both;}
+/* Baseline details are available through the small info trigger rather than
+ * a repeated configured-policy table under the runtime weights. */
+.ov-weight-baseline-head {display:inline-flex;align-items:center;gap:.35rem;min-width:0;}
+.ov-weight-info {width:1.15rem;height:1.15rem;font-size:.64rem;}
