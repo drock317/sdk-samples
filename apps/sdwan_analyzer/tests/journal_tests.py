@@ -173,6 +173,8 @@ def test_material_wbond_weight_adjustments():
     rows = sink.result({'truncated': False})['entries']
     check(len(rows) == 1 and rows[0]['kind'] == 'bond_weight_adjustment',
           'material dynamic WBOND weight change creates one observed entry')
+    check(rows[0]['summary'] == 'WBOND download weights changed (1 member)',
+          'journal heading identifies direction and affected member count');
     check(rows[0]['source'] == 'Observed' and
           rows[0]['time_semantics'] == 'between_observations',
           'weight adjustment is labelled an observation, not an NCOS event')
