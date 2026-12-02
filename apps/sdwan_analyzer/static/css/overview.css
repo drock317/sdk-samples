@@ -444,3 +444,25 @@
 /* Match the physical interface cards: bond info at the rightmost edge. */
 .ov-topology .ov-bond > .ov-popover-wrap {margin-left:auto;align-self:center;}
 .ov-topology .ov-bond > .ov-popover-wrap .ov-iconbtn {display:inline-grid;place-items:center;}
+
+/* Weight changes need member-by-member explanation, never an embedded JSON
+ * blob. Stack the interface/direction over its numeric before/after delta. */
+.ov-popover.ov-journal-weights .ov-popover-row:nth-of-type(n+3) {
+    display:flex;
+    flex-direction:column;
+    align-items:flex-start;
+    gap:.12rem;
+}
+.ov-popover.ov-journal-weights .ov-popover-row:nth-of-type(n+3) span {
+    flex:none;
+    min-width:0;
+    font-weight:600;
+    overflow-wrap:anywhere;
+}
+.ov-popover.ov-journal-weights .ov-popover-row:nth-of-type(n+3) code {
+    flex:none;
+    text-align:left;
+    font-size:.85rem;
+    font-weight:700;
+    color:var(--text-primary);
+}
