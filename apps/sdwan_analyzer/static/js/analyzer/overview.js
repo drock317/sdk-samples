@@ -181,7 +181,7 @@
         this.snapshot = null; this.topology = null; this.wbond = null; this.wbondConfig = null; this.dayMeta = null;
         this.journal = null; this.journalError = null; this.journalHours = 6;
         this.journalToken = 0;
-        this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1; this.chartView = null; this.chartFit = null;
+        this.range = '86400'; this.activeUid = null; this.series = []; this.chartZoom = 1; this.chartView = null; this.chartFit = null; this.chartDirection = 'rx';
         this.hiddenKey = null; this.hiddenUids = [];
         this._topologyObserver = null;
         this._build(); this.reload();
@@ -912,14 +912,29 @@
             self.chartZoom=1;self.chartView=null;
             self._drawChart(self.chartFrom,self.chartTo);
         });
+        this.chartDirectionSelect=h('select',{
+            class:'form-select ov-direction-select',id:'ov-chart-direction',
+            'aria-label':'Throughput direction'
+        },[
+            h('option',{value:'rx',text:'Download'}),
+            h('option',{value:'tx',text:'Upload'})
+        ]);
+        this.chartDirectionSelect.value=this.chartDirection;
+        this.chartDirectionSelect.addEventListener('change',function(){
+            self.chartDirection=self.chartDirectionSelect.value==='tx'?'tx':'rx';
+            // Changing direction redraws the already-fetched intervals.
+            // Preserve any manually selected time range and interface focus.
+            self._drawChart(self.chartFrom,self.chartTo);
+        });
         var controls=h('div',{class:'ov-history-controls'},[
+            h('label',{for:'ov-chart-direction',text:'Traffic'}),this.chartDirectionSelect,
             h('label',{for:'ov-chart-time-range',text:'History window'}),this.chartRange,
             this.chartZoomOut,this.chartZoomIn,this.chartZoomReset
         ]);
         var content=h('div',{class:'ov-chart-content'},[
             h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend]),
             h('p',{class:'ov-chart-foot',text:
-                'RX throughput from recorded counter intervals. Drag across the chart to zoom into any time period; use +/− to zoom around the current view, or Fit to reset. Click a series to focus. Traffic layers are not additive.'})
+                'Historical interface rates from stored counters. Drag to select a time range; use +/− to zoom, Fit to reset, and the legend to focus an interface. Traffic layers are not additive.'})
         ]);
         return panel('Interface Throughput',content,controls);
     };
@@ -1004,7 +1019,8 @@
         this._drawChart(this.chartFrom,this.chartTo);
     };
     Overview.prototype._drawChart = function (from, to) {
-        var self = this, series = this.series;
+        var self = this, series = this.series,
+            direction = this.chartDirection === 'tx' ? 'tx' : 'rx';
         U.clear(this.chartHost); U.clear(this.chartLegend);
         // Keep the chosen history window for API reads, but zoom the plot when
         // only a short span of that window has observations (e.g. after install).
@@ -1012,7 +1028,7 @@
         var measured = [];
         series.forEach(function (s) {
             s.intervals.forEach(function (iv) {
-                if (number(iv.end) !== null && (number(iv.rx) !== null || number(iv.tx) !== null) &&
+                if (number(iv.end) !== null && number(iv[direction]) !== null &&
                     iv.end >= from && iv.end <= to) { measured.push(iv); }
             });
         });
@@ -1058,8 +1074,8 @@
         series.forEach(function(s){
             if (self.activeUid && self.activeUid!==s.uid) {return;}
             s.intervals.forEach(function(iv){
-                if(iv.end>=plotFrom && iv.end<=plotTo && number(iv.rx)!==null) {
-                    max=Math.max(max,iv.rx);
+                if(iv.end>=plotFrom && iv.end<=plotTo && number(iv[direction])!==null) {
+                    max=Math.max(max,iv[direction]);
                 }
             });
         });
@@ -1068,7 +1084,7 @@
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
         svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', 'Historical RX throughput by interface. Hover or focus the graph for interval measurements.');
+        svg.setAttribute('aria-label', 'Historical '+(direction==='rx'?'download RX':'upload TX')+' throughput by interface. Drag to zoom, or focus the graph for interval measurements.');
         function node(tag, attrs, textValue) {
             var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
             Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
@@ -1091,7 +1107,7 @@
         series.forEach(function (s, i) {
             var color=s.color || COLORS[i % COLORS.length],
                 focused=!self.activeUid || s.uid===self.activeUid;
-            S.runs(s.intervals,'rx').forEach(function (run) {
+            S.runs(s.intervals,direction).forEach(function (run) {
                 var shown = run.filter(function (p) { return p.t >= plotFrom && p.t <= plotTo; });
                 if (!shown.length) { return; }
                 var d = shown.map(function (p,j) { return (j ? 'L' : 'M') +
@@ -1117,29 +1133,17 @@
             self.chartLegend.appendChild(button);
         });
         this.chartHost.appendChild(svg);
-        // A small coverage notice makes the difference between the requested
-        // history window and the recorded portion explicit.
-        if (measured.length) {
-            this.chartHost.appendChild(h('p',{class:'ov-history-coverage',
-                text:'Recorded: '+F.dateTime(coverageStart)+' – '+F.dateTime(coverageEnd)+
-                ' · Displayed axis: '+F.dateTime(plotFrom)+' – '+F.dateTime(plotTo)+
-                (zoomed?' (fitted/zoomed)':'')}));
-        }
-        // Dedicated readout BELOW the SVG: a floating tooltip can hide the
-        // very point being inspected, especially at the right chart edge.
-        // Keep a stable-height readout so pointer movement never jumps layout.
-        var tooltip = h('div', {class:'ov-chart-tooltip ov-chart-inspector', role:'status',
-            'aria-live':'polite'},[
-                h('span',{class:'ov-muted',text:
-                    'Hover a data point to inspect its RX, TX and observation interval.'})
-            ]);
-        this.chartHost.appendChild(tooltip);
+        // One compact, shared line displays the exact visible date/time
+        // range. On hover it temporarily shows measured interval details.
+        // No empty instructional box or duplicate recorded/displayed labels.
+        var rangeText=F.dateTime(plotFrom)+' – '+F.dateTime(plotTo);
+        var inspector=h('p',{class:'ov-history-coverage ov-chart-readout',
+            'aria-live':'polite',text:rangeText});
+        this.chartHost.appendChild(inspector);
         var marker = node('line',{x1:L,x2:L,y1:T,y2:H-B,class:'ov-chart-marker',visibility:'hidden'});
         var focusPoint = node('circle',{cx:L,cy:T,r:6,class:'ov-chart-focus',visibility:'hidden'});
         function hideHover() {
-            U.clear(tooltip);
-            tooltip.appendChild(h('span',{class:'ov-muted',text:
-                'Hover a data point to inspect its RX, TX and observation interval.'}));
+            inspector.textContent=rangeText;
             marker.setAttribute('visibility','hidden');
             focusPoint.setAttribute('visibility','hidden');
         }
@@ -1153,18 +1157,21 @@
                     nearestDistance=Infinity;
                 series.forEach(function(candidate) {
                     var available=candidate.intervals.filter(function(iv){
-                        return iv.end>=plotFrom && iv.end<=plotTo && iv.rx!==null;
+                        return iv.end>=plotFrom && iv.end<=plotTo &&
+                            number(iv[direction])!==null;
                     });
                     var nearestIdx=S.nearest(available,t);
                     if(nearestIdx<0)return;
-                    var distance=Math.abs(y(available[nearestIdx].rx)-yy);
+                    var distance=Math.abs(y(available[nearestIdx][direction])-yy);
                     if(distance<nearestDistance) {
                         nearestDistance=distance;active=candidate;
                     }
                 });
             }
             if (!active) {
-                active=series.filter(function(s){return S.hasAnyValue(s.intervals);})[0];
+                active=series.filter(function(s){return s.intervals.some(function(iv){
+                    return number(iv[direction])!==null;
+                });})[0];
             }
             var intervals=active ? active.intervals.filter(function (iv) {
                 return number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo;
@@ -1174,19 +1181,14 @@
             if (!iv || number(iv.end)===null) {hideHover();return;}
             var xpos=x(iv.end), rx=iv.rx===null?'Unavailable ('+S.statusText(iv.rxStatus)+')':F.rate(iv.rx);
             var tx=iv.tx===null?'Unavailable ('+S.statusText(iv.txStatus)+')':F.rate(iv.tx);
-            U.clear(tooltip);
-            tooltip.appendChild(h('strong',{text:active.label}));
-            tooltip.appendChild(h('span',{text:F.dateTime(iv.start)+' – '+F.timeOnly(iv.end)}));
-            tooltip.appendChild(h('span',{text:'Download (RX): '+rx}));
-            tooltip.appendChild(h('span',{text:'Upload (TX): '+tx}));
-            if (iv.rxStatus!=='ok' || iv.txStatus!=='ok') {
-                tooltip.appendChild(h('span',{text:'Validity: RX '+S.statusText(iv.rxStatus)+
-                    ', TX '+S.statusText(iv.txStatus)}));
-            }
+            var selected=direction==='rx'?rx:tx;
+            inspector.textContent=active.label+' · '+F.dateTime(iv.start)+
+                ' – '+F.timeOnly(iv.end)+' · '+
+                (direction==='rx'?'Download (RX): ':'Upload (TX): ')+selected;
             marker.setAttribute('x1',xpos); marker.setAttribute('x2',xpos);
             marker.setAttribute('visibility','visible');
-            if (iv.rx!==null) {
-                focusPoint.setAttribute('cx',xpos);focusPoint.setAttribute('cy',y(iv.rx));
+            if (number(iv[direction])!==null) {
+                focusPoint.setAttribute('cx',xpos);focusPoint.setAttribute('cy',y(iv[direction]));
                 focusPoint.setAttribute('visibility','visible');
             } else {focusPoint.setAttribute('visibility','hidden');}
 
@@ -1270,14 +1272,17 @@
             current=Math.max(0,Math.min(usable.length-1,current+(e.key==='ArrowRight'?1:-1)));
             self._hoverIndex=current;showHover(usable[current].end);
         });
-        if (series.every(function (s) { return !S.hasAnyValue(s.intervals); })) {
+        if (series.every(function (s) {
+            return !s.intervals.some(function(iv){return number(iv[direction])!==null;});
+        })) {
             var intervalCount = series.reduce(function (n,s) { return n+s.intervals.length; },0);
             var fetched = series.reduce(function (n,s) { return n+(s.fetched || 0); },0);
             var unplaced = series.reduce(function (n,s) { return n+(s.unplaced || 0); },0);
             var explanation = !intervalCount ?
                 'No stored throughput intervals for these interfaces in this history window.' :
                 'Received '+fetched+' rates; '+intervalCount+' timestamped, '+unplaced+
-                ' without usable timestamps. None contains a valid RX or TX measurement.';
+                ' without usable timestamps. None contains a valid '+
+                (direction==='rx'?'RX':'TX')+' measurement.';
             this.chartHost.appendChild(h('p',{class:'ov-muted',text:explanation}));
             var problems = {};
             series.forEach(function (s) {
