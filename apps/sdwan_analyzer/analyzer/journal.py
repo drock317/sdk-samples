@@ -164,13 +164,16 @@ class Journal(object):
                                         abs(new-old) >= MIN_WEIGHT_STEP):
                                     shifts.append((mid, direction, old, new))
                         if shifts:
-                            worst = max(shifts, key=lambda ch: abs(ch[3]-ch[2]))
+                            directions = sorted(set(change[1] for change in shifts))
+                            direction_label = (directions[0] if len(directions) == 1
+                                               else 'download/upload')
+                            member_count = len(set(change[0] for change in shifts))
                             self._add({
                                 'timestamp': ts, 'kind': 'bond_weight_adjustment',
                                 'source': 'Observed', 'subject': iface,
-                                'summary': 'WBOND weight adjustment ({}: {} → {})'.format(
-                                    worst[1], _weight_text(worst[2]),
-                                    _weight_text(worst[3])),
+                                'summary': 'WBOND {} weights changed ({} {})'.format(
+                                    direction_label, member_count,
+                                    'member' if member_count == 1 else 'members'),
                                 'time_semantics': 'between_observations',
                                 'details': {
                                     'bond_interface': iface,
