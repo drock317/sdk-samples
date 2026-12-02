@@ -413,3 +413,14 @@
  * a repeated configured-policy table under the runtime weights. */
 .ov-weight-baseline-head {display:inline-flex;align-items:center;gap:.35rem;min-width:0;}
 .ov-weight-info {width:1.15rem;height:1.15rem;font-size:.64rem;}
+
+/* Drag-to-zoom brush: the selector is an SVG overlay and does not obscure
+ * the plotted series or generate any additional telemetry/API requests. */
+.ov-chart-hit {cursor:crosshair;user-select:none;-webkit-user-select:none;}
+.ov-chart-selection {
+    fill:color-mix(in srgb,var(--ov-blue) 16%,transparent);
+    stroke:var(--ov-blue);
+    stroke-width:1.3;
+    stroke-dasharray:5 3;
+    pointer-events:none;
+}
