@@ -496,3 +496,10 @@
 .ov-member-missing {border:1px dashed var(--eds-orange,#b47a0f);}
 .ov-outside-wans {display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:.6rem 0;padding:.6rem;border:1px solid var(--ov-border);border-radius:.6rem;font-size:.8rem;}
 .ov-outside-wan {display:flex;flex-direction:column;gap:.2rem;padding:.35rem .6rem;border-left:2px solid var(--ov-muted);}
+
+.ov-connector-canvas path.ov-connector-missing {stroke:var(--eds-orange,#b47a0f);stroke-dasharray:5 4;}
+.ov-connector-canvas path.ov-connector-outside {stroke:var(--ov-muted);}
+.ov-member-outside {border-color:var(--ov-muted);margin-top:1rem;}
+.ov-member-outside .ov-member-info .ov-muted {display:block;}
+.ov-popover[aria-label="Bonded WAN details"] .ov-popover-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;}
+.ov-popover[aria-label="Bonded WAN details"] .ov-popover-row code {font-family:inherit;text-align:right;font-weight:600;}
