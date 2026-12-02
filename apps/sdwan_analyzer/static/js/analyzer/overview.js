@@ -199,8 +199,11 @@
             self.loadChart();
         });
         this.refresh = U.button('Refresh', function () { self.reload(); });
+        this.autoRefresh=h('input',{type:'checkbox','aria-label':'Auto refresh'});
+        this.autoRefresh.addEventListener('change',function(){self._scheduleRefresh();});
+        this.autoLabel=h('label',{class:'ov-auto-refresh'},[this.autoRefresh,h('span',{text:'Auto refresh'})]);
         this.toolbar = h('div', {class: 'ov-toolbar'}, [this.context,
-            h('div', {class: 'ov-toolbar-right'}, [this.refresh])]);
+            h('div', {class: 'ov-toolbar-right'}, [this.autoLabel,this.refresh])]);
         this.stats = h('div', {class: 'ov-summary'});
         this.topSection = h('div', {class: 'ov-top-section'});
         this.main = h('div', {class: 'ov-analysis-columns'});
@@ -209,7 +212,28 @@
         this.mount.classList.add('sa-overview');
         child(this.mount, [this.toolbar, this.status, this.stats, this.topSection, this.main, this.bottom]);
     };
+    Overview.prototype._scheduleRefresh = function () {
+        var self=this;
+        clearTimeout(this.refreshTimer);
+        if(!this.autoRefresh.checked || !this.mount.isConnected)return;
+        A.getJson('api/health').then(function(r){
+            if(!self.autoRefresh.checked || !self.mount.isConnected)return;
+            var health=r.data||r, minutes=number(health.schedule_minutes);
+            if(!minutes || minutes<=0)return;
+            var now=Date.now()/1000,next=number(health.next_scheduled_ts);
+            var delay=next!==null && next>now ? next-now+3 : minutes*60;
+            clearTimeout(self.refreshTimer);
+            self.refreshTimer=setTimeout(function(){
+                if(!self.autoRefresh.checked || !self.mount.isConnected)return;
+                if(self.refresh.disabled){self._scheduleRefresh();return;}
+                self.reload();
+            },delay*1000);
+        }).catch(function(){if(self.autoRefresh.checked && self.mount.isConnected)
+            self.refreshTimer=setTimeout(function(){self._scheduleRefresh();},60000);});
+    };
     Overview.prototype.reload = function () {
+        if(this.refresh.disabled)return;
+        clearTimeout(this.refreshTimer);
         var self = this, token = ++this.token;
         ++this.journalToken; // invalidate any older window-specific request
         this.refresh.disabled = true;
@@ -238,7 +262,7 @@
             U.clear(self.stats); U.clear(self.topSection); U.clear(self.main); U.clear(self.bottom);
             self.main.appendChild(U.statePanel('error', 'Could not load the overview',
                 A.describe(err), U.button('Retry', function () { self.reload(); })));
-        }).then(function () { if (token === self.token) { self.refresh.disabled = false; } });
+        }).then(function () { if (token === self.token) { self.refresh.disabled = false; self._scheduleRefresh(); } });
     };
     // The tile preference is deliberately separate from topology, SWANS and
     // throughput. A hidden entry must never make an active link disappear.
@@ -692,18 +716,10 @@
         });
         table.appendChild(h('thead',{},[head]));
         var body=h('tbody'), allowed={};
-        if (bond) {
-            validArray(bond.members).forEach(function (m) {
-                if ((m.physical || {}).state === 'resolved' && m.physical.uid) {
-                    allowed[m.physical.uid]=true;
-                }
-            });
-        } else {
-            phys.forEach(function (p) {allowed[p.uid]=true;});
-        }
+        phys.forEach(function (p) {allowed[p.uid]=true;});
         var count=0;
         phys.forEach(function (p) {
-            if (!allowed[p.uid] || maybeStatus(p.observed) !== 'connected') {return;}
+            if (!allowed[p.uid]) {return;}
             var assoc=overlays.filter(function (o) {
                 return (o.underlay || {}).state==='resolved' &&
                     (o.underlay || {}).uid===p.uid;
@@ -712,16 +728,15 @@
             // Only unambiguous, timestamped, measured SWANS paths qualify.
             // A disconnected Ethernet interface must not appear just because
             // its historical byte counter continues incrementing.
-            var q=measurements.length===1?measurements[0]:null;
-            if (!q || number(q.epoch)===null ||
-                (number(q.latency_ms)===null && number(q.jitter_ms)===null)) {return;}
+            var q=maybeStatus(p.observed)==='connected' && measurements.length===1 ? measurements[0] : null;
+            q=q||{};
             count+=1;
             body.appendChild(h('tr',{},[
                 cell(p.display_name || p.uid),
-                cell(pathState(p),'ov-wrap'),
+                cell(pathState(p),'ov-wrap ov-health-'+(maybeStatus(p.observed)==='connected'?'active':maybeStatus(p.observed)==='disconnected'?'down':'unknown')),
                 cell(number(q.latency_ms)!==null?q.latency_ms+' ms':'—'),
                 cell(number(q.jitter_ms)!==null?q.jitter_ms+' ms':'—'),
-                cell(time(q.epoch))
+                cell(number(q.epoch)!==null?time(q.epoch):'—')
             ]));
         });
         if (!count) {
@@ -733,7 +748,7 @@
             h('h3',{class:'ov-subheading',text:'WAN / Path Status'}),
             h('div',{class:'ov-table-wrap'},[table]),
             h('p',{class:'ov-muted',text:
-                'Only connected topology members with uniquely associated SWANS measurements are listed.'})
+                'Measurements shown only for connected WANs with uniquely associated SWANS data.'})
         ]);
     };
     Overview.prototype._events = function () {
@@ -972,20 +987,8 @@
             if (ref.state==='resolved' && ref.uid) {
                 add(ref.uid,bond.display_name || 'Bonded WAN','wbond','#168567');
             }
-            // Runtime members only; never add overlays to physical/WBOND totals.
-            validArray(bond.members).forEach(function (m) {
-                var pref=m.physical||{};
-                if (pref.state!=='resolved') {return;}
-                var p=phys.filter(function (x) {return x.uid===pref.uid;})[0];
-                if (p) {add(p.uid,p.display_name,'physical',colorOf(p));}
-            });
-        } else {
-            phys.filter(function (p) {
-                return maybeStatus(p.observed)==='connected';
-            }).forEach(function (p) {
-                add(p.uid,p.display_name,'physical',colorOf(p));
-            });
         }
+        phys.forEach(function(p){add(p.uid,p.display_name,'physical',colorOf(p));});
         return all;
     };
     Overview.prototype.loadChart = function () {
@@ -1154,61 +1157,45 @@
         // range. On hover it temporarily shows measured interval details.
         // No empty instructional box or duplicate recorded/displayed labels.
         var rangeText=F.dateTime(plotFrom)+' – '+F.dateTime(plotTo);
+        var tooltip=h('div',{class:'ov-chart-tooltip',hidden:true,role:'tooltip'});
+        this.chartHost.appendChild(tooltip);
         var inspector=h('p',{class:'ov-history-coverage ov-chart-readout',
             'aria-live':'polite',text:rangeText});
         this.chartHost.appendChild(inspector);
         var marker = node('line',{x1:L,x2:L,y1:T,y2:H-B,class:'ov-chart-marker',visibility:'hidden'});
         var focusPoint = node('circle',{cx:L,cy:T,r:6,class:'ov-chart-focus',visibility:'hidden'});
         function hideHover() {
-            inspector.textContent=rangeText;
+            inspector.textContent=rangeText; tooltip.hidden=true;
             marker.setAttribute('visibility','hidden');
             focusPoint.setAttribute('visibility','hidden');
         }
         function showHover(t,clientY) {
-            // Without a focused line, inspect the line nearest the pointer,
-            // rather than always reporting WBOND when hovering a member.
-            var active=series.filter(function(s){return s.uid===self.activeUid;})[0];
-            if (!active && typeof clientY==='number') {
-                var rect=svg.getBoundingClientRect(),
-                    yy=(clientY-rect.top)/Math.max(1,rect.height)*H,
-                    nearestDistance=Infinity;
-                series.forEach(function(candidate) {
-                    var available=candidate.intervals.filter(function(iv){
-                        return iv.end>=plotFrom && iv.end<=plotTo &&
-                            number(iv[direction])!==null;
-                    });
-                    var nearestIdx=S.nearest(available,t);
-                    if(nearestIdx<0)return;
-                    var distance=Math.abs(y(available[nearestIdx][direction])-yy);
-                    if(distance<nearestDistance) {
-                        nearestDistance=distance;active=candidate;
-                    }
-                });
-            }
-            if (!active) {
-                active=series.filter(function(s){return s.intervals.some(function(iv){
-                    return number(iv[direction])!==null;
-                });})[0];
-            }
-            var intervals=active ? active.intervals.filter(function (iv) {
-                return number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo;
-            }) : [];
-            if (!intervals.length) { hideHover(); return; }
-            var idx=S.nearest(intervals,t), iv=intervals[idx];
-            if (!iv || number(iv.end)===null) {hideHover();return;}
-            var xpos=x(iv.end), rx=iv.rx===null?'Unavailable ('+S.statusText(iv.rxStatus)+')':F.rate(iv.rx);
-            var tx=iv.tx===null?'Unavailable ('+S.statusText(iv.txStatus)+')':F.rate(iv.tx);
-            var selected=direction==='rx'?rx:tx;
-            inspector.textContent=active.label+' · '+F.dateTime(iv.start)+
-                ' – '+F.timeOnly(iv.end)+' · '+
-                (direction==='rx'?'Download (RX): ':'Upload (TX): ')+selected;
-            marker.setAttribute('x1',xpos); marker.setAttribute('x2',xpos);
+            var visible=series.filter(function(s){return !self.activeUid||s.uid===self.activeUid;});
+            var candidates=[];
+            visible.forEach(function(s){s.intervals.forEach(function(iv){
+                if(number(iv.end)!==null && iv.end>=plotFrom && iv.end<=plotTo)candidates.push(iv);
+            });});
+            var iv=candidates.reduce(function(best,v){return !best||Math.abs(v.end-t)<Math.abs(best.end-t)?v:best;},null);
+            if(!iv){hideHover();return;}
+            var xpos=x(iv.end);
+            U.clear(tooltip);
+            tooltip.appendChild(h('strong',{text:F.dateTime(iv.start)+' – '+F.timeOnly(iv.end)}));
+            tooltip.appendChild(h('div',{text:direction==='rx'?'Download (RX)':'Upload (TX)'}));
+            visible.forEach(function(s){
+                var sample=s.intervals.find(function(v){return v.start===iv.start&&v.end===iv.end;});
+                tooltip.appendChild(h('div',{class:'ov-chart-tooltip-row'},[
+                    h('span',{},[h('span',{class:'ov-linekey',style:'border-color:'+s.color}),h('span',{text:s.label})]),
+                    h('strong',{text:sample&&number(sample[direction])!==null?F.rate(sample[direction]):'Unavailable'})
+                ]));
+            });
+            tooltip.hidden=false;
+            var rect=svg.getBoundingClientRect(),host=self.chartHost.getBoundingClientRect();
+            var px=rect.left-host.left+xpos/W*rect.width;
+            tooltip.style.left=Math.max(0,Math.min(px+12,host.width-tooltip.offsetWidth-4))+'px';
+            tooltip.style.top=Math.max(0,rect.top-host.top+8)+'px';
+            marker.setAttribute('x1',xpos);marker.setAttribute('x2',xpos);
             marker.setAttribute('visibility','visible');
-            if (number(iv[direction])!==null) {
-                focusPoint.setAttribute('cx',xpos);focusPoint.setAttribute('cy',y(iv[direction]));
-                focusPoint.setAttribute('visibility','visible');
-            } else {focusPoint.setAttribute('visibility','hidden');}
-
+            focusPoint.setAttribute('visibility','hidden');
         }
         var overlay=node('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent',
             class:'ov-chart-hit',tabindex:'0','aria-label':'Inspect historical throughput intervals'});
@@ -1282,7 +1269,7 @@
         overlay.addEventListener('keydown',function(e){
             if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
             e.preventDefault();
-            var active=series.filter(function(s){return s.uid===self.activeUid;})[0],ivs=active?active.intervals:[];
+            var active=series.filter(function(s){return s.uid===self.activeUid;})[0]||series[0],ivs=active?active.intervals:[];
             var usable=ivs.filter(function(iv){return iv.end>=plotFrom&&iv.end<=plotTo;});
             if(!usable.length)return;
             var current=self._hoverIndex||0;
