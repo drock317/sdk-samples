@@ -1219,7 +1219,10 @@
             selection.setAttribute('width',0);
             marker.setAttribute('visibility','hidden');
             focusPoint.setAttribute('visibility','hidden');
-            if(overlay.setPointerCapture)overlay.setPointerCapture(e.pointerId);
+            if(overlay.setPointerCapture) {
+                try { overlay.setPointerCapture(e.pointerId); }
+                catch (_) { /* Synthetic events may not have an active pointer. */ }
+            }
             e.preventDefault();
         });
         overlay.addEventListener('pointermove',function(e) {
