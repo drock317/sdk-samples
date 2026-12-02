@@ -654,8 +654,25 @@
         });
         var config = matchedConfig.length === 1 ? matchedConfig[0] : null;
         var content = h('div', {class:'ov-weight-dashboard'});
-        if (!members.length) {
-            content.appendChild(h('p',{class:'ov-muted',text:'No runtime WBOND members reported.'}));
+        var displayMembers = members.slice(), activeUids = {};
+        members.forEach(function(m) {
+            var uid=(m.physical || {}).uid;
+            if(uid)activeUids[uid]=true;
+        });
+        var allPhys=validArray((this.topology || {}).physical).concat(
+            validArray((this.topology || {}).hidden_physical));
+        if(config)validArray(config.criteria).forEach(function(c) {
+            validArray(c.expected_members).forEach(function(e) {
+                if(!e.physical_uid || activeUids[e.physical_uid])return;
+                activeUids[e.physical_uid]=true;
+                var path=allPhys.filter(function(p){return p.uid===e.physical_uid;})[0];
+                displayMembers.push({_expected:true,physical:{uid:e.physical_uid},
+                    physical_display_name:path && path.display_name || e.physical_uid,
+                    observed:{}});
+            });
+        });
+        if (!displayMembers.length) {
+            content.appendChild(h('p',{class:'ov-muted',text:'No configured or runtime WBOND members reported.'}));
             return panel('WBOND Snapshot',content);
         }
         var mode = config ? config.operating_mode : null;
@@ -719,7 +736,7 @@
             h('span',{text:'Live upload'})
         ]);
         content.appendChild(labelRow);
-        members.forEach(function (m,i) {
+        displayMembers.forEach(function (m,i) {
             var o=m.observed||{}, color=wbondCarrierColor(m);
             var label=txt(m.physical_display_name,txt(m.tunnel_iface,'Unknown member'));
             var vals=[o.runtime_config_weight,o.current_download_weight,o.current_upload_weight];
@@ -727,7 +744,7 @@
             var member=h('div',{class:'ov-weight-member'},[
                 h('div',{class:'ov-weight-member-name'},[
                     h('span',{class:'ov-weight-dot',style:'background:'+color}),
-                    h('span',{text:label})])
+                    h('span',{text:label+(m._expected?' · Not attached':'')})])
             ]);
             vals.forEach(function (v,j) {
                 member.appendChild(h('div',{class:'ov-weight-metric'},[
@@ -736,7 +753,7 @@
             content.appendChild(member);
         });
         content.appendChild(h('p',{class:'ov-weight-foot',text:
-            'Router-reported control weights, not traffic percentages. Baseline is the assigned runtime member weight; live values may change.'}));
+            'Router-reported control weights, not traffic percentages. Unattached configured WANs display unavailable runtime weights, not zero.'}));
         if (view.data_state === 'stale') {
             content.appendChild(h('p',{class:'ov-muted',text:'Runtime data stale — last successful observation shown.'}));
         }
