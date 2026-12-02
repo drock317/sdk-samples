@@ -40,6 +40,7 @@
         instance.mount=document.getElementById('fixture');
         instance.token=0;instance.chartToken=0;instance.range='3600';
         instance.activeUid=null;instance.series=[];instance.chartZoom=1;
+        instance.chartDirection='rx';instance.chartView=null;instance.chartFit=null;
         instance.hiddenKey='layout_test_only';instance.hiddenUids=[];
         instance._topologyObserver=null;instance.snapshot=snapshot;
         instance.topology=topo;instance.wbond={data_state:'fresh',bonds:[bond]};
@@ -52,15 +53,16 @@
         var bondNode=instance.topSection.querySelector('.ov-bond'),
             bondPopover=bondNode.querySelector('.ov-popover[aria-label="Bonded WAN details"]');
         var bondRows=bondPopover?Array.from(bondPopover.querySelectorAll('.ov-popover-row')):[];
-        check(bondRows.length===3 &&
+        check(bondRows.length===7 &&
             bondRows.map(function(row){return row.firstChild.textContent;}).join('|')===
-                'Bond interface|Link state|Bonding mode',
-            'Bond details contain precisely the three approved fields');
+                'Bond interface|Link state|Bonding mode|Configured bond name|Policy weight mode|Configured criterion: ethernet|Configured criterion: Cellular WANs',
+            'Bond details retain runtime fields and separate configured policy fields');
         check(!!bondPopover && !bondPopover.querySelector('p.ov-muted') &&
             !/flow|reported members|NCM\/NCX/i.test(bondPopover.textContent),
             'Bond details omit flow/member counters and redundant footer');
         check(!!bondNode.querySelector(':scope > .ov-popover-wrap') &&
-            getComputedStyle(bondNode.querySelector(':scope > .ov-popover-wrap')).marginLeft==='auto',
+            Math.abs(bondNode.getBoundingClientRect().right -
+                bondNode.querySelector(':scope > .ov-popover-wrap').getBoundingClientRect().right) < 20,
             'Bond info button aligns to the far right like interface details');
         check(instance.stats.children.length===5,'all five KPI tiles preserved');
         var wanTile=instance.stats.firstChild,gear=wanTile.querySelector(
@@ -140,10 +142,10 @@
             'full-width topology exists in its own section');
         check(instance.topSection.querySelector('.ov-topology-status')!==null,
             'WAN path status is inside topology card');
-        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===2,
-            'SWANS table shows only the two connected, measured members');
-        check(instance.topSection.querySelector('.ov-topology-status').textContent.indexOf('Ethernet WAN')===-1,
-            'disconnected Ethernet is excluded from measured path status');
+        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===3,
+            'WAN status includes all three inventory paths');
+        check(Array.from(instance.topSection.querySelectorAll('.ov-topology-status tbody tr')).some(function(row){return row.cells[0].textContent==='Ethernet WAN' && Array.from(row.cells).slice(2).every(function(cell){return cell.textContent==='—';});}),
+            'disconnected Ethernet is listed without fabricated SWANS measurements');
         check(instance.main.classList.contains('ov-analysis-columns') &&
             instance.main.children.length===2 &&
             instance.main.children[0].classList.contains('ov-analysis-stack') &&
@@ -168,8 +170,8 @@
             !bondCard.textContent.includes('Configured policy criteria'),
             'WBOND card does not repeat configured policy weights beneath runtime member table');
         var choices=instance._chartInterfaces().map(function(x){return x.uid;});
-        check(choices.join(',')==='wbond-wbond0_hub0,mdm-a,mdm-b',
-            'WBOND throughput includes actual members without physical/overlay double counting');
+        check(choices.join(',')==='wbond-wbond0_hub0,ethernet-wan,mdm-a,mdm-b',
+            'WBOND throughput includes all physical WANs without overlay double counting');
         var tile=instance.stats.firstChild,details=tile.querySelector('details');
         details.open=true;
         var input=tile.querySelector('input[aria-label="Include AT&T SIM1 in the Physical WAN tile"]');
@@ -178,7 +180,7 @@
             instance.stats.firstChild.querySelector('details').open,
             'KPI count updates and picker remains open after toggling visibility');
         check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===2 &&
-            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===2,
+            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===3,
             'hiding a KPI entry never removes an active topology member or SWANS measurement');
         instance.chartFrom=t-3600;instance.chartTo=t;
         function iv(start,end,rx,tx){
@@ -191,8 +193,8 @@
         });
         instance._drawChart(t-3600,t);
         check(instance.chartHost.querySelector('svg')!==null &&
-            instance.chartLegend.querySelectorAll('button').length===3,
-            'throughput plot and all three series controls attach to the DOM');
+            instance.chartLegend.querySelectorAll('button').length===4,
+            'throughput plot and all four series controls attach to the DOM');
         var plot=instance.chartHost.querySelector('svg'),
             readout=instance.chartHost.querySelector('.ov-chart-readout');
         check(!!readout && !!plot && !!(plot.compareDocumentPosition(readout) &
@@ -253,7 +255,7 @@
             (fit.to-fit.from)*.2,
             'minus expands the selected interval toward its center');
         instance.chartZoomReset.click();
-        instance.chartLegend.querySelectorAll('button')[1].click();
+        instance.chartLegend.querySelectorAll('button')[2].click();
         check(instance.activeUid==='mdm-a','clicking a member line focuses that real interface');
         // The layout must grow for newer devices with five active WAN members.
         ['mdm-c','mdm-d','mdm-e'].forEach(function(uid,i){
@@ -267,10 +269,10 @@
         instance._render();
         check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===5,
             'topology grows to five active members without fixed-card assumptions');
-        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===5,
-            'integrated path table grows with five measured members');
-        check(instance._chartInterfaces().length===6,
-            'WBOND and five underlay interfaces appear as separate chart choices');
+        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===6,
+            'integrated path table grows with all six physical WANs');
+        check(instance._chartInterfaces().length===7,
+            'WBOND and six physical interfaces appear as separate chart choices');
     } catch(e) {
         lines.push('FAIL: unexpected browser exception: '+String(e&&e.stack||e));
     }
