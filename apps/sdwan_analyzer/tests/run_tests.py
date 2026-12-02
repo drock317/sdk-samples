@@ -2946,6 +2946,9 @@ def main():
     import journal_tests
     journal_tests.bind(check)
     tests = tests + journal_tests.TESTS
+    import v1013_tests
+    v1013_tests.bind(check)
+    tests = tests + v1013_tests.TESTS
     import ui_tests
     ui_tests.bind(check, _Clock, _free_port)
     tests = tests + ui_tests.TESTS
