@@ -332,6 +332,40 @@
             api.getJson=originalGet;window.setTimeout=originalSet;
             window.clearTimeout=originalClear;instance.reload=oldReload;
         }
+        // Exercise actual portal placement for a tall steering popover
+        // anchored in the middle of the viewport, with room on its right.
+        var anchor=document.createElement('button');
+        anchor.className='ov-iconbtn ov-rule-info';
+        anchor.style.cssText='position:fixed;left:30px;top:45vh;width:24px;height:24px';
+        document.body.appendChild(anchor);
+        var realRect=anchor.getBoundingClientRect();
+        var trigger=instance.topSection.querySelector('.ov-bond .ov-iconbtn');
+        var savedRect=trigger.getBoundingClientRect;
+        var savedClass=trigger.className;
+        try {
+            trigger.classList.add('ov-rule-info');
+            trigger.getBoundingClientRect=function(){return realRect;};
+            var pop=trigger.parentNode.querySelector('.ov-popover');
+            for(var n=0;n<8;n++){
+                var extra=document.createElement('div');
+                extra.className='ov-popover-row';
+                extra.textContent='Long priority list row '+n;
+                pop.appendChild(extra);
+            }
+            trigger.click();
+            var pr=pop.getBoundingClientRect();
+            var ideal=Math.max(10,Math.min(realRect.top+realRect.height/2-pr.height/2,
+                innerHeight-pr.height-10));
+            check(Math.abs(pr.top-ideal)<2 && pr.left>=realRect.right &&
+                pr.bottom<=innerHeight-9,
+                'tall steering popover is vertically centered beside its icon, clamped to viewport');
+            trigger.click();
+            pop.remove();
+        } finally {
+            trigger.getBoundingClientRect=savedRect;
+            trigger.className=savedClass;
+            anchor.remove();
+        }
         // R1900: configured carrier has no matching physical WAN; a connected
         // different carrier is independent of the bond, never a runtime member.
         topo.physical=[phys('ethernet-wan','Ethernet WAN',true),phys('mdm-b','T-Mobile SIM1',true)];
