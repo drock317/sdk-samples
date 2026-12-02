@@ -219,18 +219,34 @@ def resolve(bonds, rules2, wbond_view, raw_devices):
         info = dev.get('info') or {}
         diag = dev.get('diagnostics') or {}
         clauses = parse_criterion(c['trigger_string'])['clauses']
-        aliases = {'att': 'att', 'at&t': 'att', 't-mobile': 'tmo',
-                   'tmo': 'tmo', 'verizon': 'verizon', 'vzw': 'verizon'}
-        actual = str(info.get('carrier_id') or diag.get('HOMECARRID') or '').lower()
-        wanted = clauses[0]['value'].lower()
-        if actual not in aliases or wanted not in aliases:
+        aliases = {'att': 'att', 'at&t': 'att', 'at t': 'att',
+                   't-mobile': 'tmo', 'tmobile': 'tmo', 'tmo': 'tmo',
+                   'verizon': 'verizon', 'vzw': 'verizon'}
+        def carrier_id(value):
+            raw = normalize._s(value).strip().lower()
+            if not raw or raw == 'not reported':
+                return None
+            if raw in aliases:
+                return aliases[raw]
+            # NCOS "roughly contains" values can include a longer
+            # carrier description. Only use known unambiguous tokens.
+            for label in ('verizon', 't-mobile', 'tmobile', 'at&t'):
+                if label in raw:
+                    return aliases[label]
             return None
-        if aliases[actual] != aliases[wanted]:
+        actual = carrier_id(info.get('carrier_id') or
+                            diag.get('HOMECARRID') or diag.get('CARRID'))
+        wanted = carrier_id(clauses[0]['value'])
+        if actual is None or wanted is None:
+            return None
+        if actual != wanted:
             return False
-        service = info.get('service_type')
-        if not service or service == 'Not Reported':
+        service = normalize._s(info.get('service_type') or
+                               diag.get('SERVICE_TYPE')).strip().lower()
+        expected_service = clauses[2]['value'].strip().lower()
+        if not service or service == 'not reported':
             return None
-        return service == clauses[2]['value']
+        return service == expected_service
 
     out = []
     for b in bonds:
@@ -314,9 +330,6 @@ def resolve(bonds, rules2, wbond_view, raw_devices):
                      'runtime_members_matched': covered,
                      'coverage': ('full' if total and covered == total
                                   else 'partial')}
-        elif cfg_n == 1 and rt_n == 1:
-            assoc = {'state': 'unverified', 'runtime_bond_iface': None,
-                     'basis': 'no_criterion_matched_a_runtime_member'}
         else:
             assoc = {'state': 'unverified', 'runtime_bond_iface': None,
                      'basis': ('no_runtime_bond' if rt_n == 0 else
