@@ -148,6 +148,7 @@ _DEV_PAGE = """<!DOCTYPE html>
 <li><a href="/api/analytics/wbond_config">/api/analytics/wbond_config</a> (configured bonding vs runtime members, read-only)</li>
 <li><a href="/api/analytics/steering">/api/analytics/steering</a> (steering definitions + runtime application matching, read-only)</li>
 <li>/api/analytics/steering/changes (definition versions + differences; limit, before_version)</li>
+<li><a href="/api/analytics/journal">/api/analytics/journal</a> (recent persisted NCOS events + observed WAN/bond and steering-definition changes; hours=1|6|24, limit=1..30)</li>
 <li><a href="/api/analytics/cellular">/api/analytics/cellular</a> (serving cells, LTE vs NR, RF stats with validity exclusions, carrier changes; uid, start, end, max_events)</li>
 <li><a href="/api/analytics/sdwan_history">/api/analytics/sdwan_history</a> (steering, bond members and weights, per-layer throughput, QoE; start, end, max_events)</li>
 <li><a href="/api/analytics/correlation">/api/analytics/correlation</a> (time-aligned cellular and SD-WAN events, evidence only; uid, start, end, window_s)</li>
@@ -241,6 +242,15 @@ def _make_handler(service):
                 if m is not None:
                     self._send_json(service.query_recording_samples(
                         m.group(1), raw_query))
+                elif path == '/api/analytics/overview_meta':
+                    self._send_json(service.query_overview_meta())
+                elif path == '/api/analytics/wan_identity':
+                    ident = service.query_wan_identity(raw_query)
+                    if ident is None:
+                        self._send_json(
+                            {'error': 'snapshot not ready'}, code=503)
+                    else:
+                        self._send_json(ident)
                 elif path == '/api/analytics/topology':
                     topo = service.query_topology()
                     if topo is None:
@@ -268,6 +278,8 @@ def _make_handler(service):
                 elif path == '/api/analytics/steering/changes':
                     self._send_json(
                         service.query_steering_changes(raw_query))
+                elif path == '/api/analytics/journal':
+                    self._send_json(service.query_journal(raw_query))
                 elif path == '/api/analytics/cellular':
                     self._send_json(service.query_cellular_analysis(
                         raw_query))

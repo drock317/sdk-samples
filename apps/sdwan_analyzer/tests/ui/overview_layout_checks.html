@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Overview layout contract</title><link rel="stylesheet" href="../../static/css/analyzer.css"><link rel="stylesheet" href="../../static/css/overview.css"></head>
+<body><div id="fixture"></div><pre id="out">RUNNING</pre>
+<script src="../../static/js/analyzer/api.js"></script>
+<script src="../../static/js/analyzer/format.js"></script>
+<script src="../../static/js/analyzer/series.js"></script>
+<script src="../../static/js/analyzer/ui.js"></script>
+<script src="../../static/js/analyzer/overview.js"></script>
+<script>
+(function(){
+    var lines=[];
+    function check(ok,msg){lines.push((ok?'PASS: ':'FAIL: ')+msg);}
+    try {
+        var t=1796140000;
+        function phys(uid,name,connected){
+            return {uid:uid,display_name:name,kind:uid==='ethernet-wan'?'ethernet':'cellular',
+                observed:{connection_state:connected?'connected':'disconnected'}};
+        }
+        var physical=[phys('ethernet-wan','Ethernet WAN',false),
+            phys('mdm-a','AT&T SIM1',true),phys('mdm-b','T-Mobile SIM2',true)];
+        function member(uid,tunnel){
+            return {tunnel_iface:tunnel,physical:{state:'resolved',uid:uid},
+                observed:{link_attach_state:'attached',link_state:'up'},
+                physical_display_name:uid==='mdm-a'?'AT&T SIM1':'T-Mobile SIM2',
+                config:{configured_weight:50}};
+        }
+        var bond={iface:'gres_wb0-hub0',display_name:'Bonded WAN',
+            wbond_device:{state:'resolved',uid:'wbond-wbond0_hub0'},
+            observed:{link_state:'up',bonding_mode:'GRE',reported_member_count:2},
+            members:[member('mdm-a','gres-a'),member('mdm-b','gres-b')]};
+        var topo={physical:physical,overlays:[
+            {uid:'sdwan-a',underlay:{state:'resolved',uid:'mdm-a'}},
+            {uid:'sdwan-b',underlay:{state:'resolved',uid:'mdm-b'}}],
+            bonds:[bond],unresolved:[],hidden_physical:[]};
+        var snapshot={timestamp:t,system_summary:{router_name:'TEST-R2400'},
+            wan:{identity:{host_model:'R2400-5GF-NA'}},traffic_steering:{logical_rules:[],events:[]},
+            swans:{paths:[{uid:'sdwan-a',epoch:t,latency_ms:15.3,jitter_ms:2.1},
+                {uid:'sdwan-b',epoch:t,latency_ms:40.2,jitter_ms:4.7}]}};
+        var instance=Object.create(window.SdwanOverview.prototype);
+        instance.mount=document.getElementById('fixture');
+        instance.token=0;instance.chartToken=0;instance.range='3600';
+        instance.activeUid=null;instance.series=[];instance.chartZoom=1;
+        instance.chartDirection='rx';instance.chartView=null;instance.chartFit=null;
+        instance.hiddenKey='layout_test_only';instance.hiddenUids=[];
+        instance._topologyObserver=null;instance.snapshot=snapshot;
+        instance.topology=topo;instance.wbond={data_state:'fresh',bonds:[bond]};
+        instance.wbondConfig={configured:[{association:{state:'candidate',
+            runtime_bond_iface:'gres_wb0-hub0'},name:'CELL ONLY',operating_mode:'static',
+            criteria:[{form:'type',type_value:'ethernet',weight:50},
+                      {form:'profile',profile_name:'Cellular WANs',weight:50}]}]};
+        instance.dayMeta={observations_today:3,count_complete:true};
+        instance._build();instance._render();
+        var bondNode=instance.topSection.querySelector('.ov-bond'),
+            bondPopover=bondNode.querySelector('.ov-popover[aria-label="Bonded WAN details"]');
+        var bondRows=bondPopover?Array.from(bondPopover.querySelectorAll('.ov-popover-row')):[];
+        check(bondRows.length===6 &&
+            bondRows.map(function(row){return row.firstChild.textContent;}).join('|')===
+                'Bond interface|Link state|Bonding mode|Operation mode|Ethernet|Cellular WANs',
+            'Bond details retain runtime fields and separate configured policy fields');
+        check(bondNode.textContent.includes('Bonded WAN – CELL ONLY') &&
+            bondPopover.querySelectorAll('.ov-config-weight-heading').length===1 &&
+            bondPopover.querySelector('.ov-config-weight-heading').textContent==='Configured Weights',
+            'Bond tile retains its type and name and one configured weight heading');
+        check(!instance.autoRefresh.checked && instance.nextRefresh.hidden &&
+            !!instance.autoLabel.querySelector('.ov-switch-track') &&
+            instance.refresh.classList.contains('ov-refresh-pill'),
+            'auto refresh defaults off and uses pill controls');
+        check(!!bondPopover && !bondPopover.querySelector('p.ov-muted') &&
+            !/flow|reported members|NCM\/NCX/i.test(bondPopover.textContent),
+            'Bond details omit flow/member counters and redundant footer');
+        check(!!bondNode.querySelector(':scope > .ov-popover-wrap') &&
+            Math.abs(bondNode.getBoundingClientRect().right -
+                bondNode.querySelector(':scope > .ov-popover-wrap').getBoundingClientRect().right) < 20,
+            'Bond info button aligns to the far right like interface details');
+        check(instance.stats.children.length===5,'all five KPI tiles preserved');
+        var wanTile=instance.stats.firstChild,gear=wanTile.querySelector(
+            '.ov-wan-picker-trigger'),picker=wanTile.querySelector('details');
+        check(!!gear.querySelector('.fa-cog'),'Physical WAN settings uses gear icon');
+        wanTile.querySelector('.ov-stat-label').click();
+        check(!picker.open,'clicking KPI tile label does not open settings');
+        wanTile.querySelector('.ov-stat-value').click();
+        check(!picker.open,'clicking KPI tile count does not open settings');
+        gear.click();
+        check(picker.open,'only the gear trigger opens settings');
+        gear.click();
+        check(!picker.open,'gear trigger also closes settings');
+        check(instance.eventsHost.textContent.indexOf('Loading recorded changes')>=0,
+            'journal communicates pending historical response instead of stale snapshot events');
+        instance.journal={
+            entries:[{timestamp:t-10,source:'NCOS',kind:'steering_event',
+                time_semantics:'ncos_event_time',subject:'Best Effort',
+                summary:'Steering path: Ethernet → T-Mobile',
+                details:{reason:'path change',flows_moved:4}}],
+            window:{hours:24},coverage_partial:false,events_truncated:false
+        };
+        instance._renderEvents();
+        check(instance.eventsHost.textContent.indexOf('Steering path: Ethernet')>=0 &&
+            instance.eventsHost.textContent.indexOf('NCOS')>=0,
+            'journal displays persisted source-labelled event, not snapshot cache');
+        check(instance.eventsHost.querySelectorAll('.ov-journal-table tbody tr').length===1 &&
+            instance.eventsHost.querySelector('button[aria-label="Journal entry details"]'),
+            'journal preserves detailed event tooltips');
+        instance.journal={entries:[{
+            timestamp:t-5,kind:'bond_weight_adjustment',source:'Observed',
+            subject:'gres_wb0-hub0',summary:'WBOND upload weights changed (2 members)',
+            details:{previous_observed_ts:t-65,detected_ts:t-5,
+                changed_members:[
+                    {member_uid:'mdm-a',direction:'upload',previous:50,current:21},
+                    {member_uid:'ethernet-wan',direction:'upload',previous:50,current:76}
+                ]}
+        }]};
+        instance._renderEvents();
+        var weightPopup=instance.eventsHost.querySelector(
+            '.ov-popover[aria-label="WBOND member weight changes"]');
+        check(!!weightPopup && weightPopup.textContent.indexOf('AT&T SIM1 — Upload')>=0 &&
+            weightPopup.textContent.indexOf('Ethernet WAN — Upload')>=0,
+            'WBOND journal resolves member UIDs into readable interface names');
+        check(weightPopup.textContent.indexOf('50 → 21 (-29)')>=0 &&
+            weightPopup.textContent.indexOf('50 → 76 (+26)')>=0 &&
+            weightPopup.querySelectorAll('.ov-popover-row').length===4,
+            'weight journal shows all interface changes and observation times');
+        check(!weightPopup.textContent.includes('member_uid') &&
+            weightPopup.textContent.includes('not traffic percentages'),
+            'weight journal explains control weights without exposing raw JSON');
+        instance.journal={entries:[],coverage_partial:false,events_truncated:false,
+            last_ncos_event:{timestamp:t-90000,source:'NCOS',
+                subject:'Older policy',summary:'Policy registered',details:{}}};
+        instance._renderEvents();
+        check(instance.eventsHost.textContent.indexOf('Last NCOS event')>=0 &&
+            instance.eventsHost.textContent.indexOf('Older policy')>=0,
+            'older cached event is visible as historical context, never in-window activity');
+        instance.journal={entries:Array.from({length:30},function(_,i){
+            return {timestamp:t-i*60,source:'NCOS',subject:'Journal entry '+i,
+                summary:'Lengthy steering event description to exercise wrapping inside its cell without spilling beyond the journal card.',
+                time_semantics:'ncos_event_time',details:{reason:'path changed'}};
+        }),coverage_partial:false,events_truncated:false,recorded_observations:31};
+        instance._renderEvents();
+        var journalList=instance.eventsHost.querySelector('.ov-journal-list'),
+            journalNote=instance.eventsHost.querySelector('.ov-journal > .ov-muted');
+        check(!!journalList && getComputedStyle(journalList).overflowY==='auto' &&
+            journalList.scrollHeight>journalList.clientHeight,
+            '24h journal keeps excess event rows in a vertically scrolling list');
+        check(!!journalNote && !!(journalList.compareDocumentPosition(journalNote) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+            'journal explanatory footer follows the scrolling event list');
+        check(journalList.getBoundingClientRect().bottom<=
+            instance.eventsHost.getBoundingClientRect().bottom+1,
+            'journal rows stay within the containing card');
+        check(instance.topSection.querySelector('.ov-topology')!==null,
+            'full-width topology exists in its own section');
+        check(instance.topSection.querySelector('.ov-topology-status')!==null,
+            'WAN path status is inside topology card');
+        check(instance.topSection.querySelectorAll('.ov-topology-status tbody tr').length===2,
+            'WAN status includes the two connected measured paths');
+        check(!instance.topSection.querySelector('.ov-topology-status').textContent.includes('Ethernet WAN'),
+            'disconnected Ethernet is excluded from measured path status');
+        check(instance.main.classList.contains('ov-analysis-columns') &&
+            instance.main.children.length===2 &&
+            instance.main.children[0].classList.contains('ov-analysis-stack') &&
+            instance.main.children[1].classList.contains('ov-analysis-stack'),
+            'independent vertical columns prevent the WBOND card from pushing throughput down');
+        check(instance.main.children[0].textContent.indexOf('Most Active Steering Rules')>=0 &&
+            instance.main.children[0].textContent.indexOf('Interface Throughput')>=0,
+            'Steering Rules is immediately above correctly named Interface Throughput');
+        check(instance.main.children[1].textContent.indexOf('WBOND Snapshot')>=0 &&
+            instance.main.children[1].textContent.indexOf('Recent Changes & Events')>=0,
+            'WBOND Snapshot is immediately above the independent event journal');
+        var bondCard=instance.main.children[1].querySelector('.ov-weight-dashboard'),
+            baselineInfo=bondCard.querySelector('.ov-weight-info');
+        check(!!baselineInfo &&
+            baselineInfo.getAttribute('aria-label').indexOf('baseline')>=0,
+            'WBOND baseline retains an optional criteria explanation');
+        check(baselineInfo.closest('.ov-weight-baseline-head').textContent.indexOf('Baseline')>=0 &&
+            bondCard.querySelector('.ov-weight-baseline-head .ov-popover').textContent
+                .indexOf('Cellular WANs')>=0,
+            'policy criterion detail appears in baseline help, not a duplicate main table');
+        check(!bondCard.querySelector('.ov-weight-criteria') &&
+            !bondCard.textContent.includes('Configured policy criteria'),
+            'WBOND card does not repeat configured policy weights beneath runtime member table');
+        var choices=instance._chartInterfaces().map(function(x){return x.uid;});
+        check(choices.join(',')==='wbond-wbond0_hub0,ethernet-wan,mdm-a,mdm-b',
+            'WBOND throughput includes all physical WANs without overlay double counting');
+        var ethIdentity=physical[0].identity;
+        physical[0].identity={overview_throughput_eligible:false,transport_role:'captive_transport'};
+        check(instance._chartInterfaces().map(function(x){return x.uid;}).join(',')===
+            'wbond-wbond0_hub0,mdm-a,mdm-b',
+            'shared eligibility excludes captive transport from chart');
+        physical[0].identity=ethIdentity;
+        check(instance._chartInterfaces().some(function(x){return x.uid==='ethernet-wan';}),
+            'ordinary disconnected Ethernet retains historical chart eligibility');
+        var tile=instance.stats.firstChild,details=tile.querySelector('details');
+        details.open=true;
+        var input=tile.querySelector('input[aria-label="Include AT&T SIM1 in the Physical WAN tile"]');
+        input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.stats.firstChild.textContent.indexOf('1 hidden')!==-1 &&
+            instance.stats.firstChild.querySelector('details').open,
+            'KPI count updates and picker remains open after toggling visibility');
+        check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===2 &&
+            instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===2,
+            'hiding a KPI entry never removes an active topology member or SWANS measurement');
+        instance.chartFrom=t-3600;instance.chartTo=t;
+        function iv(start,end,rx,tx){
+            return {start:start,end:end,rx:rx,tx:tx,rxStatus:'ok',txStatus:'ok'};
+        }
+        instance.series=instance._chartInterfaces().map(function(choice,i){
+            return {uid:choice.uid,label:choice.label,color:choice.color,
+                intervals:[iv(t-3600,t-3540,800+i*300,180+i*150),
+                    iv(t-2700,t-2640,900+i*300,200+i*150),
+                    iv(t-1800,t-1740,1100+i*300,250+i*150),
+                    iv(t-120,t-60,1000+i*300,220+i*150),
+                    iv(t-60,t,1400+i*300,400+i*150)]};
+        });
+        instance._drawChart(t-3600,t);
+        check(instance.chartHost.querySelector('svg')!==null &&
+            instance.chartLegend.querySelectorAll('button').length===4,
+            'throughput plot and all four series controls attach to the DOM');
+        var plot=instance.chartHost.querySelector('svg'),
+            readout=instance.chartHost.querySelector('.ov-chart-readout');
+        check(!!readout && !!plot && !!(plot.compareDocumentPosition(readout) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+            'compact range and hover details share one line below the plot');
+        check(!instance.chartHost.querySelector('.ov-chart-inspector') &&
+            !readout.textContent.includes('Recorded:') &&
+            !readout.textContent.includes('Displayed axis:') &&
+            !readout.textContent.includes('Hover a data point'),
+            'chart avoids redundant timestamps and permanent hover instruction box');
+        check(instance.chartDirectionSelect.value==='rx' &&
+            instance.chartHost.querySelector('svg').getAttribute('aria-label').includes('download RX'),
+            'Download is default for plotted throughput');
+        var fetchCount=0;
+        // Chart direction changes only call _drawChart, not loadChart.
+        var originalLoad=instance.loadChart;
+        instance.loadChart=function(){fetchCount++;};
+        instance.chartDirectionSelect.value='tx';
+        instance.chartDirectionSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.chartDirection==='tx' &&
+            instance.chartHost.querySelector('svg').getAttribute('aria-label').includes('upload TX') &&
+            fetchCount===0,
+            'Upload redraws existing TX measurements without a history refetch');
+        check(instance.chartHost.querySelectorAll('circle').length>0 &&
+            instance.chartHost.querySelector('.ov-chart-readout')!==null,
+            'Upload maintains plotted data points and compact date range');
+        instance.chartDirectionSelect.value='rx';
+        instance.chartDirectionSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.chartDirection==='rx' && fetchCount===0,
+            'Switching back to Download uses the same fetched intervals');
+        instance.loadChart=originalLoad;
+        instance.chartZoomIn.click();
+        check(instance.chartZoom===2 && instance.chartHost.querySelector('.ov-chart-readout')!==null,
+            'zoom-in redraws time axes and retains the compact date-range line');
+        var fit=instance.chartFit,view=instance.chartView;
+        check(!!view && Math.abs((view.from+view.to)/2-(fit.from+fit.to)/2)<2,
+            'plus/minus zoom is centered on current selection, not anchored to newest point');
+        instance.chartZoomReset.click();
+        check(instance.chartView===null,'Fit restores the full recorded range');
+        // Exercise browser-side drag selection using coordinates on the
+        // actual SVG hit region. No API requests occur during this redraw.
+        var svg=instance.chartHost.querySelector('svg'),
+            hit=svg.querySelector('.ov-chart-hit'),
+            box=svg.getBoundingClientRect(),left=box.left+box.width*.34,
+            right=box.left+box.width*.67,y=box.top+box.height*.4;
+        function inspectAt(fraction){
+            hit.dispatchEvent(new PointerEvent('pointermove',{
+                pointerType:'mouse',clientX:box.left+box.width*fraction,clientY:y,bubbles:true}));
+            var tip=instance.chartHost.querySelector('.ov-chart-tooltip'),
+                marker=svg.querySelector('.ov-chart-marker');
+            var point=box.left+Number(marker.getAttribute('x1'))/svg.viewBox.baseVal.width*box.width;
+            var bounds=tip.getBoundingClientRect();
+            return {shown:!tip.hidden,point:point,bounds:bounds};
+        }
+        var early=inspectAt(.25),late=inspectAt(.98);
+        check(early.shown && early.bounds.left>early.point,
+            'left-side hover displays tooltip to the right of measured point');
+        check(late.shown && late.bounds.right<late.point,
+            'right-side hover displays tooltip to the left of measured point');
+        hit.dispatchEvent(new PointerEvent('pointerdown',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:left,clientY:y,bubbles:true}));
+        hit.dispatchEvent(new PointerEvent('pointermove',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:right,clientY:y,bubbles:true}));
+        hit.dispatchEvent(new PointerEvent('pointerup',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:right,clientY:y,bubbles:true}));
+        check(!!instance.chartView &&
+            instance.chartView.from>fit.from &&
+            instance.chartView.to<fit.to,
+            'dragging middle of chart zooms to that time interval, not newest data');
+        instance.chartZoomOut.click();
+        check(instance.chartView===null || instance.chartView.from<=fit.from+
+            (fit.to-fit.from)*.2,
+            'minus expands the selected interval toward its center');
+        instance.chartZoomReset.click();
+        instance.chartLegend.querySelectorAll('button')[2].click();
+        check(instance.activeUid==='mdm-a','clicking a member line focuses that real interface');
+        // The layout must grow for newer devices with five active WAN members.
+        ['mdm-c','mdm-d','mdm-e'].forEach(function(uid,i){
+            physical.push(phys(uid,'Additional WAN '+(i+3),true));
+            bond.members.push(member(uid,'gres-'+uid));
+            topo.overlays.push({uid:'sdwan-'+uid,
+                underlay:{state:'resolved',uid:uid}});
+            snapshot.swans.paths.push({uid:'sdwan-'+uid,epoch:t,
+                latency_ms:25+i,jitter_ms:3+i});
+        });
+        instance._render();
+        check(instance.topSection.querySelectorAll('.ov-member-list .ov-member').length===5,
+            'topology grows to five active members without fixed-card assumptions');
+        check(instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===5,
+            'integrated path table grows with five measured physical WANs');
+        check(instance._chartInterfaces().length===7,
+            'WBOND and six physical interfaces appear as separate chart choices');
+        // Exercise the real health response shape and timer scheduling.
+        var api=window.SdwanApi, originalGet=api.getJson,
+            originalSet=window.setTimeout, originalClear=window.clearTimeout;
+        var timerDelay=null, timerCallback=null, refreshCalls=0, oldReload=instance.reload;
+        try {
+            api.getJson=function(url){
+                check(url==='api/health','auto refresh uses cached health endpoint');
+                return {then:function(fn){
+                    fn({data:{collectors:{schedule_minutes:1,next_scheduled_ts:t+60}},serverTs:t});
+                    return {catch:function(){}};
+                }};
+            };
+            window.setTimeout=function(fn,ms){timerCallback=fn;timerDelay=ms;return 123;};
+            window.clearTimeout=function(){};
+            instance.reload=function(){refreshCalls++;};
+            instance.autoRefresh.checked=true;
+            instance._scheduleRefresh();
+            check(timerDelay===63000 && !instance.nextRefresh.hidden &&
+                instance.nextRefresh.textContent.includes('Next refresh:'),
+                'nested collector schedule arms refresh using router clock');
+            check(Math.abs(instance.autoLabel.getBoundingClientRect().top-instance.refresh.getBoundingClientRect().top)<2 &&
+                Math.abs(instance.autoLabel.getBoundingClientRect().height-instance.refresh.getBoundingClientRect().height)<2,
+                'refresh pills stay aligned when timestamp is visible');
+            timerCallback();
+            check(refreshCalls===1,'scheduled timer refreshes browser');
+            instance.autoRefresh.checked=false;
+            instance._scheduleRefresh();
+            timerCallback();
+            check(instance.nextRefresh.hidden && refreshCalls===1,
+                'disabling auto refresh hides next time and invalidates timer');
+        } finally {
+            api.getJson=originalGet;window.setTimeout=originalSet;
+            window.clearTimeout=originalClear;instance.reload=oldReload;
+        }
+        // Shared component works outside Overview, with no page-specific class.
+        var sharedTrigger=window.SdwanUi.h('button',{class:'ov-iconbtn',text:'i'});
+        sharedTrigger.style.cssText='position:fixed;left:30px;top:45vh;width:24px;height:24px';
+        var sharedPop=window.SdwanUi.makePopover('Shared detail',[['State','Connected']]);
+        document.body.appendChild(sharedTrigger);document.body.appendChild(sharedPop);
+        window.SdwanUi.attachPopover(sharedTrigger,sharedPop,false);
+        sharedTrigger.click();
+        var sr=sharedTrigger.getBoundingClientRect(), sp=sharedPop.getBoundingClientRect();
+        check(!sharedPop.hidden && sharedTrigger.getAttribute('aria-controls')===sharedPop.id &&
+            sp.left>=sr.right && Math.abs((sp.top+sp.height/2)-(sr.top+sr.height/2))<2,
+            'shared popover centers beside an ordinary trigger outside Overview');
+        sharedTrigger.remove();window.SdwanUi.prunePopovers();
+        check(!sharedPop.isConnected,'shared portal cleanup removes detached triggers');
+        // Exercise actual portal placement for a tall steering popover
+        // anchored in the middle of the viewport, with room on its right.
+        var anchor=document.createElement('button');
+        anchor.className='ov-iconbtn ov-rule-info';
+        anchor.style.cssText='position:fixed;left:30px;top:45vh;width:24px;height:24px';
+        document.body.appendChild(anchor);
+        var realRect=anchor.getBoundingClientRect();
+        var trigger=instance.topSection.querySelector('.ov-bond .ov-iconbtn');
+        var savedRect=trigger.getBoundingClientRect;
+        var savedClass=trigger.className;
+        try {
+            trigger.classList.add('ov-rule-info');
+            trigger.getBoundingClientRect=function(){return realRect;};
+            var pop=trigger.parentNode.querySelector('.ov-popover');
+            for(var n=0;n<8;n++){
+                var extra=document.createElement('div');
+                extra.className='ov-popover-row';
+                extra.textContent='Long priority list row '+n;
+                pop.appendChild(extra);
+            }
+            trigger.click();
+            var pr=pop.getBoundingClientRect();
+            var ideal=Math.max(10,Math.min(realRect.top+realRect.height/2-pr.height/2,
+                innerHeight-pr.height-10));
+            check(Math.abs(pr.top-ideal)<2 && pr.left>=realRect.right &&
+                pr.bottom<=innerHeight-9,
+                'tall steering popover is vertically centered beside its icon, clamped to viewport');
+            trigger.click();
+            pop.remove();
+        } finally {
+            trigger.getBoundingClientRect=savedRect;
+            trigger.className=savedClass;
+            anchor.remove();
+        }
+        // R1900: configured carrier has no matching physical WAN; a connected
+        // different carrier is independent of the bond, never a runtime member.
+        topo.physical=[phys('ethernet-wan','Ethernet WAN',true),phys('mdm-b','T-Mobile SIM1',true)];
+        bond.members=[member('ethernet-wan','gres-eth')];
+        bond.members[0].physical_display_name='Ethernet WAN';
+        bond.members[0].reported_intf_name='ethernet-wan';
+        bond.members[0].overlay={state:'resolved',uid:'sdwan-eth'};
+        topo.overlays.push({uid:'sdwan-eth',underlay:{state:'resolved',uid:'ethernet-wan'}});
+        bond.observed.reported_member_count=1;
+        instance.wbondConfig.configured[0].name='ETH+CELL';
+        instance.wbondConfig.configured[0].criteria=[
+            {form:'type',type_value:'ethernet',weight:75,expected_resolution:'matched',
+             expected_members:[{physical_uid:'ethernet-wan'}]},
+            {form:'carrier',trigger_string:'carrid|roughly contains|ATT%type|is|mdm%service_type|is|5G',
+             weight:25,expected_resolution:'no_matching_wan',expected_members:[]}];
+        instance._render();
+        var missing=instance.topSection.querySelector('.ov-member-missing'),
+            outside=instance.topSection.querySelector('.ov-member-outside');
+        check(!!missing && missing.textContent.includes('AT&T 5G') &&
+            missing.textContent.includes('No matching WAN connection'),
+            'configured carrier appears even with no matching physical WAN');
+        check(!!outside && outside.textContent.includes('T-Mobile SIM1') &&
+            !!outside.querySelector('.ov-popover') &&
+            outside.querySelector('.ov-popover').textContent.includes('Outside configured bond') &&
+            !outside.querySelector('.ov-member-info').textContent.includes('Outside configured bond'),
+            'connected unconfigured WAN appears in topology outside bond');
+        check(!!outside.querySelector('button[aria-label="Details for T-Mobile SIM1"]'),
+            'independent WAN has the standard detail trigger');
+        var outsidePop=outside.querySelector('.ov-popover');
+        check(outsidePop.textContent.includes('SD-WAN tunnel') &&
+            outsidePop.textContent.includes('sdwan-b') &&
+            outsidePop.textContent.includes('Physical interface') &&
+            outsidePop.textContent.includes('mdm-b') &&
+            !outsidePop.textContent.includes('Bond tunnel'),
+            'independent WAN details preserve observed overlay and physical identifiers');
+        var attachedPop=instance.topSection.querySelector('.ov-popover[aria-label="Ethernet WAN"]');
+        check(!!attachedPop && !attachedPop.textContent.includes('Expected from policy') &&
+            attachedPop.textContent.includes('gres-eth') &&
+            attachedPop.textContent.includes('sdwan-eth') &&
+            attachedPop.textContent.includes('ethernet-wan'),
+            'attached member details contain only actual interface relationships');
+        var missingPop=missing.querySelector('.ov-popover');
+        check(!!missingPop && missingPop.textContent.includes('No matching WAN connection') &&
+            !missingPop.textContent.includes('Physical interface'),
+            'missing carrier details never invent a physical identifier');
+        var select=instance.chartDirectionSelect, cs=getComputedStyle(select);
+        var measure=document.createElement('canvas').getContext('2d');
+        measure.font=cs.fontSize+' '+cs.fontFamily;
+        check(parseFloat(cs.paddingRight)>=28 &&
+            select.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)>
+            measure.measureText('Download').width,
+            'traffic selector reserves separate space for the longest label and caret');
+        // Repaint immediately using actual DOM geometry to inspect the
+        // generated connector rather than checking a hard-coded path string.
+        var raf=window.requestAnimationFrame;
+        try {
+            window.requestAnimationFrame=function(fn){fn();return 0;};
+            var fullFlow=instance.topSection.querySelector('.ov-topology');
+            var oldCanvas=fullFlow.querySelector('.ov-connector-canvas');
+            if(oldCanvas)oldCanvas.remove();
+            instance._connectTopology(fullFlow,fullFlow.querySelector('.ov-router'),
+                fullFlow.querySelector('.ov-bond'),fullFlow.querySelector('.ov-member-list'));
+            var curve=fullFlow.querySelector('.ov-connector-outside.ov-connector-core');
+            check(!!curve && /C/.test(curve.getAttribute('d')) &&
+                !/[HLV]/.test(curve.getAttribute('d')) &&
+                !!fullFlow.querySelector('.ov-connector-outside.ov-connector-glow'),
+                'independent WAN connector uses continuous curves with glow');
+        } finally {window.requestAnimationFrame=raf;}
+        instance.mount.style.width='540px';
+        var flow=instance.topSection.querySelector('.ov-topology');
+        check(getComputedStyle(flow).flexDirection==='column' &&
+            Array.from(flow.querySelectorAll('.ov-node')).every(function(node){
+                return node.getBoundingClientRect().right<=flow.getBoundingClientRect().right+1;
+            }), 'topology responds to content width without clipping WAN cards');
+        instance.mount.style.width='';
+        check(!!instance.topSection.querySelector('.ov-bond-degraded'),
+            'confirmed missing configured carrier degrades topology health');
+        var snapshotCard=instance.main.querySelector('.ov-weight-dashboard');
+        check(snapshotCard.textContent.includes('AT&T 5G') &&
+            !snapshotCard.textContent.includes('T-Mobile SIM1'),
+            'WBOND snapshot includes missing configured carrier but excludes independent WAN');
+        var missingRow=Array.from(snapshotCard.querySelectorAll('.ov-weight-member')).find(function(row){
+            return row.textContent.includes('AT&T 5G');});
+        check(!!missingRow && Array.from(missingRow.querySelectorAll('.ov-weight-metric strong'))
+            .every(function(v){return v.textContent==='—';}),
+            'missing configured carrier has no invented runtime weights');
+    } catch(e) {
+        lines.push('FAIL: unexpected browser exception: '+String(e&&e.stack||e));
+    }
+    document.getElementById('out').textContent=lines.join('\n')+'\nDONE';
+}());
+</script></body></html>

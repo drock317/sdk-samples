@@ -61,7 +61,7 @@ def test_wan_paths():
     check(by_uid['wbond-wbond0_hub0']['object_class'] == normalize.OBJ_WBOND,
           'wbond classed wbond (not flattened)')
     check(by_uid['sdwan-hub0_wan']['display_name'] ==
-          'SD-WAN \u2014 Ethernet WAN', 'sdwan-eth named from underlay')
+          'SD-WAN Tunnel - Ethernet WAN', 'sdwan-eth named from underlay')
     check(by_uid['ethernet-wan']['is_primary'] is True,
           'primary from primary_device only')
 
@@ -449,34 +449,32 @@ def test_per_collector_lkg_cache():
 
 def test_steering_single_read_split():
     print('test_steering_single_read_split')
-    # Simulate collectors._get_result over the single parent object.
+    # v1.0.5: three independent child reads; parent and /intents never read.
     saved = collectors._get_result
-    calls = {'n': 0, 'paths': []}
-
+    calls = {'paths': []}
+    children = {'status/wan/steering/rules': fixtures.STEERING_RULES,
+                'status/wan/steering/stats': fixtures.STEERING_STATS,
+                'status/wan/steering/events': fixtures.STEERING_EVENTS}
     def fake(path):
-        calls['n'] += 1
         calls['paths'].append(path)
-        if path == 'status/wan/steering':
-            return collectors.CollectResult(True, value=fixtures.STEERING_PARENT)
-        return collectors.CollectResult(True, value=None)
-
+        return collectors.CollectResult(True, value=children.get(path))
     collectors._get_result = fake
     try:
         split = collectors._steering_split_results()
     finally:
         collectors._get_result = saved
-
-    check(calls['paths'].count('status/wan/steering') == 1,
-          'steering parent read exactly once (not four sub-reads)')
+    check(sorted(calls['paths']) == sorted(children),
+          'steering read as three child paths, once each')
+    check('status/wan/steering' not in calls['paths'] and
+          'status/wan/steering/intents' not in calls['paths'],
+          'steering parent and intents never read')
     check(split['steering_rules'].value is fixtures.STEERING_RULES,
-          'rules split from parent')
+          'rules from child')
     check(split['steering_stats'].value is fixtures.STEERING_STATS,
-          'stats split from parent')
+          'stats from child')
     check(split['steering_events'].value is fixtures.STEERING_EVENTS,
-          'events split from parent')
-    check(split['steering_intents'].ok is True, 'intents split (ok)')
-
-
+          'events from child')
+    check('steering_intents' not in split, 'intents intentionally uncollected')
 # -------------------------------------------------------------------------
 # Service end-to-end + compact history + change detection + privacy
 # -------------------------------------------------------------------------
@@ -1237,14 +1235,43 @@ def test_scheduled_config_reconcile():
     clock = _Clock()
     svc = _fresh(clock)
     with _fake_collectors() as fc:
+        def policy(carrier):
+            return [{'_id_': 'bond-1', 'name': 'ETH+CELL',
+                     'dynamic_weight': False, 'members': [
+                         {'trigger_string': 'type|is|ethernet', 'weight': 75},
+                         {'trigger_string': 'carrid|roughly contains|'+carrier+
+                          '%type|is|mdm%service_type|is|5G', 'weight': 25}]}]
+        fc.overrides['wan_bonding_cfg'] = policy('ATT')
         svc.collect_startup()
+        before = svc.query_wbond_config()
+        check('ATT%' in json.dumps(before['configured']),
+              'startup sees original ATT policy')
+        fc.overrides['wan_bonding_cfg'] = policy('TMO')
+        clock.t += 60
+        obs = svc.collect_scheduled()
+        after = svc.query_wbond_config()
+        check('TMO%' in json.dumps(after['configured']) and
+              'ATT%' not in json.dumps(after['configured']),
+              'next scheduled sample replaces obsolete carrier criterion')
+        check(obs['config_versions']['wan_bonding_config']['version'] ==
+              before['config_version']['version'] + 1,
+              'carrier change creates a new configuration version')
+        check('identities_ip' not in fc.calls[1] and
+              fc.calls[1].count('wan_bonding_cfg') == 1,
+              'scheduled sample reads bond config once, skips other static config')
+        clock.t += 60
         svc.collect_scheduled()
-        check('identities_ip' not in fc.calls[1],
-              'scheduled sample skips static config reads')
+        check(len(svc._config_store.versions('wan_bonding_config')) == 2,
+              'unchanged bond config does not create duplicate versions')
         clock.t += 3600
         svc.collect_scheduled()
-        check('identities_ip' in fc.calls[2],
-              'config re-read on ~60 min reconciliation')
+        check('identities_ip' in fc.calls[-1] and
+              fc.calls[-1].count('wan_bonding_cfg') == 1,
+              'hourly reconciliation reads other config without duplicate bond read')
+        fc.overrides['wan_bonding_cfg'] = policy('ATT')
+        svc.refresh('overview')
+        check('ATT%' in json.dumps(svc.query_wbond_config()['configured']),
+              'manual Overview refresh also replaces current bond policy')
 
 
 def test_manual_refresh_targeted():
@@ -2355,8 +2382,13 @@ def test_snapshot_normalized_telemetry():
         {k: v for k, v in i.items() if k != 'kind'} == o
         for i, o in zip(snap['wan']['interfaces'], obs['interfaces'])),
         'observation and current state share the same records')
-    check(obs['cellular'] == snap['cellular']['modems'],
-          'observation cellular == current cellular')
+    # v1.0.2: the snapshot adds a presentation-only `identity` block per
+    # modem; the persisted observation stays identity-free (history resolves
+    # identity through the wan_identity version instead).
+    check(obs['cellular'] == [
+        {k: v for k, v in m.items() if k != 'identity'}
+        for m in snap['cellular']['modems']],
+        'observation cellular == current cellular')
 
 
 # --- web connection handling --------------------------------------------
@@ -2940,6 +2972,12 @@ def main():
     import wbond_tests
     wbond_tests.bind(check, _free_port)
     tests = tests + wbond_tests.TESTS
+    import journal_tests
+    journal_tests.bind(check)
+    tests = tests + journal_tests.TESTS
+    import v1013_tests
+    v1013_tests.bind(check)
+    tests = tests + v1013_tests.TESTS
     import ui_tests
     ui_tests.bind(check, _Clock, _free_port)
     tests = tests + ui_tests.TESTS
@@ -2968,6 +3006,10 @@ def main():
     import steering_reliability_tests
     steering_reliability_tests.bind(check, _Clock)
     tests = tests + steering_reliability_tests.TESTS
+    # v1.0.2: shared WAN identity layer.
+    import wan_identity_tests
+    wan_identity_tests.bind(check, _free_port)
+    tests = tests + wan_identity_tests.TESTS
     for t in tests:
         t()
     print('')

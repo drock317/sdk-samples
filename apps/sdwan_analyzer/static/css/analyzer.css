@@ -106,3 +106,71 @@
     .sa-field:first-child { flex-basis: 100%; max-width: none; }
     .sa-segment { min-width: 2.75rem; padding: 0.625rem 0.75rem; }
 }
+
+/* SD-WAN shell navigation at narrow desktop/tablet/phone widths.
+ * The shared template's <=768px rule expands .sidebar to 100%, which
+ * overrides its collapsed width and makes the navigation cover the page.
+ * Keep a stable icon rail; opening the menu overlays it without reflow. */
+@media (max-width: 1024px) {
+    .app-main { display:flex; flex-direction:row; min-width:0; }
+    .app-main > .sidebar {
+        position:fixed;
+        left:0;
+        top:73px;
+        height:calc(100dvh - 73px);
+        max-height:none;
+        min-height:0;
+        width:68px;
+        flex:0 0 68px;
+        border-right:1px solid var(--border-color);
+        border-bottom:0;
+        overflow-x:hidden;
+        z-index:90;
+        transition:width .25s ease;
+    }
+    .app-main > .sidebar.sidebar-collapsed { width:68px; }
+    .app-main > .sidebar:not(.sidebar-collapsed) {
+        width:min(260px, 85vw);
+        box-shadow:var(--shadow-lg);
+    }
+    .app-main > .content-area,
+    .app-main > .sidebar.sidebar-collapsed + .content-area {
+        width:calc(100% - 68px);
+        min-width:0;
+        flex:1 1 auto;
+        margin-left:68px;
+        height:calc(100dvh - 73px);
+        overflow-y:auto;
+    }
+}
+
+/* Keep the content in the available viewport rather than adding a fixed
+ * sidebar margin to an independently sized flex item. */
+.app-main > .content-area {min-width:0;box-sizing:border-box;width:auto;flex:1 1 0%;overflow-x:hidden;}
+.app-main > .content-area > .content-panel {min-width:0;max-width:1600px;}
+@media (max-width:1024px) {
+    .app-main > .sidebar.sidebar-collapsed {width:68px;}
+    .app-main > .content-area,.app-main > .sidebar.sidebar-collapsed + .content-area {margin-left:68px;width:auto;flex:1 1 0%;}
+}
+
+/* Shared information popover contract; legacy ov-* selectors retained for compatibility. */
+.ov-iconbtn {border:1px solid var(--border-color,#dedee2);border-radius:50%;background:transparent;color:var(--primary-color,#1174e6);width:1.6rem;height:1.6rem;cursor:pointer;flex:none;font-size:.78rem;}
+.ov-iconbtn {display:inline-grid;place-items:center;}
+.ov-popover-wrap {position:relative;display:inline-flex;flex:none;}
+.ov-popover {position:absolute;right:0;top:calc(100% + .5rem);width:max-content;max-width:min(20rem,72vw);
+    min-width:13rem;z-index:40;border:1px solid var(--border-color,#dedee2);border-radius:.65rem;padding:.7rem .8rem;
+    background:var(--sa-surface);color:var(--text-primary);box-shadow:0 6px 22px rgba(0,0,0,.16);
+    font-size:.78rem;overflow-wrap:anywhere;}
+.ov-popover[hidden] {display:none;}
+.ov-popover-title {display:block;margin-bottom:.45rem;font-size:.85rem;}
+.ov-popover-row {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem;padding:.22rem 0;border-top:1px solid var(--border-color,#dedee2);}
+.ov-popover-row code {font-family:monospace;font-size:.77rem;overflow-wrap:anywhere;white-space:normal;}
+.ov-popover .ov-muted {margin:.5rem 0 0;}
+.ov-popover.ov-portal {position:fixed;z-index:2147483000;min-width:0;max-height:calc(100vh - 20px);
+    overflow-y:auto;box-sizing:border-box;right:auto;bottom:auto;top:auto;left:auto;
+    background:var(--sa-surface,var(--surface,#fff));color:var(--text-primary,#222);
+    border-color:var(--border-color,#dedee2);}
+.ov-popover.ov-portal .ov-popover-row {align-items:baseline;gap:.45rem;}
+.ov-popover.ov-portal .ov-popover-row span {flex:1;min-width:7rem;}
+.ov-popover.ov-portal .ov-popover-row code {font-family:inherit;flex:1.1;text-align:right;font-weight:600;}
+.ov-iconbtn:focus-visible {outline:2px solid var(--primary-color,#1174e6);outline-offset:2px;}

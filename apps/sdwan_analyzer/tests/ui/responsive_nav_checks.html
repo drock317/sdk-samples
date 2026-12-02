@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Responsive navigation checks</title>
+<link rel="stylesheet" href="../../static/css/style.css">
+<link rel="stylesheet" href="../../static/css/analyzer.css">
+<style>.sidebar,.content-area {transition:none !important;}</style>
+</head><body>
+<div class="app-container">
+<header class="app-header"><div class="header-content"><h1>SD-WAN Analyzer</h1></div></header>
+<main class="app-main">
+<aside class="sidebar" id="app-sidebar">
+  <div class="sidebar-header">
+    <h2><a href="#" id="homepage-link"><i class="fas fa-chart-line"></i><span class="sidebar-label">Overview</span></a></h2>
+    <button type="button" class="sidebar-toggle" id="sidebar-toggle">Toggle navigation</button>
+  </div>
+  <nav class="sidebar-nav"><ul class="nav-list" id="nav-list">
+    <li><a class="nav-item" data-element="throughput-page" href="#"><i class="fas fa-chart-line"></i> Throughput trends</a></li>
+  </ul></nav>
+</aside>
+<div class="content-area"><div class="content-panel" id="content-panel">
+<section class="element-section" id="homepage"><h2>Overview</h2></section>
+<section class="element-section" id="throughput-page"><h2>Throughput</h2></section>
+</div></div>
+</main></div>
+<pre id="out">RUNNING</pre>
+<script src="../../static/js/script.js"></script>
+<script>
+window.addEventListener('load', function(){
+  var lines=[];
+  function check(result, msg){lines.push((result?'PASS: ':'FAIL: ')+msg);}
+  try {
+    var side=document.getElementById('app-sidebar'),
+      main=document.querySelector('.content-area'),
+      toggle=document.getElementById('sidebar-toggle'),
+      small=matchMedia('(max-width: 1024px)').matches;
+    check(!!window.webAppTemplate,'real navigation controller initialized');
+    var initial=side.getBoundingClientRect().width;
+    if(small){
+      check(side.classList.contains('sidebar-collapsed')&&Math.abs(initial-68)<2,
+        'narrow screen starts with 68px navigation rail');
+      check(Math.abs(main.getBoundingClientRect().left-68)<2,
+        'narrow-screen content begins immediately beyond the icon rail');
+      toggle.click();
+      var expanded=side.getBoundingClientRect().width;
+      check(expanded>68 && expanded<=260.5 && expanded<=innerWidth*.85+1,
+        'expanded drawer is capped to 260px / 85vw');
+      check(Math.abs(main.getBoundingClientRect().left-68)<2,
+        'opening drawer overlays without reflowing page content');
+      document.querySelector('.content-area').dispatchEvent(
+        new PointerEvent('pointerdown',{bubbles:true}));
+      check(side.classList.contains('sidebar-collapsed'),
+        'outside interaction closes the narrow-screen drawer');
+      toggle.click();document.dispatchEvent(new KeyboardEvent('keydown',{
+        key:'Escape',bubbles:true}));
+      check(side.classList.contains('sidebar-collapsed'),
+        'Escape closes the narrow-screen drawer');
+    } else {
+      check(!side.classList.contains('sidebar-collapsed') &&
+        Math.abs(initial-280)<2 || !side.classList.contains('sidebar-collapsed') &&
+        Math.abs(initial-240)<2,
+        'wide screen preserves regular desktop navigation width');
+      toggle.click();
+      check(side.classList.contains('sidebar-collapsed'),
+        'desktop navigation still supports collapse');
+      check(Math.abs(main.getBoundingClientRect().left-68)<2,
+        'desktop collapse reserves exactly the icon rail width');
+    }
+    check(main.getBoundingClientRect().right<=innerWidth+1 && main.scrollWidth<=main.clientWidth+1,
+      'content fits viewport without horizontal overflow');
+  }catch(err){lines.push('FAIL: '+String(err&&err.stack||err));}
+  document.getElementById('out').textContent=lines.join('\n')+'\nDONE';
+});
+</script></body></html>

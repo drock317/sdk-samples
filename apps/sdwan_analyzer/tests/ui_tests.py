@@ -30,7 +30,7 @@ if _APP_DIR not in sys.path:
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from analyzer import web          # noqa: E402
+from analyzer import VERSION, topology, wbond, web   # noqa: E402
 import durable_tests as D         # noqa: E402
 
 check = None            # bound by run_tests.main()
@@ -142,8 +142,8 @@ def test_ui_static_serving_is_confined():
             check(code == 200 and b'/api/analytics/interfaces' in body,
                   'previous index page still available at /dev')
             code, body = srv.json('/api/status')
-            check(code == 200 and body['version'] == '0.8.5',
-                  '/api/status reports version 0.8.5')
+            check(code == 200 and body['version'] == VERSION,
+                  '/api/status reports VERSION')
         finally:
             srv.close()
 
@@ -240,6 +240,32 @@ def test_ui_api_integration_and_gaps():
             srv.close()
 
 
+# --- Overview regression: chart nodes must be attached --------------------------
+
+def test_overview_chart_host_attached():
+    """Guard against h(tag, [children]) silently treating children as attrs.
+
+    The shared UI helper accepts h(tag, attrs, children). A two-argument
+    array call creates numeric HTML attributes and drops all child nodes,
+    leaving throughput SVGs attached to an offscreen element.
+    """
+    print('test_overview_chart_host_attached')
+    path = os.path.join(_APP_DIR, 'static', 'js', 'analyzer', 'overview.js')
+    with open(path, 'r', encoding='utf-8') as fh:
+        source = fh.read()
+    start = source.index('Overview.prototype._throughputPanel = function')
+    end = source.index('Overview.prototype._chartInterfaces =', start)
+    panel_source = source[start:end]
+    compact = ''.join(panel_source.split())
+    check("h('div',{class:'ov-chart-content'},[" in compact,
+          'Overview throughput wrapper passes attrs and children separately')
+    check("h('div',{class:'ov-chart-layout'},[this.chartHost,this.chartLegend])"
+          in compact, 'chart host and legend are children of the visible layout')
+    check("returnpanel(" in compact and "content,controls)" in compact and
+          "'Interface Throughput'" in panel_source,
+          'Overview throughput panel receives content and generic interface title')
+
+
 # --- headless Chrome ---------------------------------------------------------
 
 def _chrome():
@@ -280,6 +306,47 @@ def test_ui_chart_logic_in_browser():
           'browser checks ran ({} checks)'.format(len(lines)))
 
 
+def test_responsive_navigation_in_browser():
+    """Use the real shell CSS and navigation controller at narrow and desktop
+    viewport widths. A mobile drawer must never become full viewport width."""
+    print('test_responsive_navigation_in_browser')
+    if _chrome() is None:
+        print('  SKIP: no Chrome/Edge installed for responsive navigation checks')
+        return
+    page = 'file://' + os.path.join(_HERE, 'ui', 'responsive_nav_checks.html')
+    for width in (620, 850, 1024, 1100, 1600):
+        out, err = _run_chrome(['--window-size={},850'.format(width),
+            '--virtual-time-budget=3000', '--dump-dom', page])
+        lines = [l for l in out.split('\n')
+                 if l.startswith(('PASS: ', 'FAIL: '))]
+        for line in lines:
+            check(line.startswith('PASS'), 'viewport {}: {}'.format(width, line[6:]))
+        check(len(lines) >= (6 if width <= 1024 else 3) and
+              'DONE' in out and not any(line.startswith('FAIL') for line in lines),
+              'responsive navigation checked at {}px ({} checks)'.format(
+                  width, len(lines)))
+        check('Uncaught' not in err,
+              'responsive navigation emitted no uncaught errors at {}px'.format(width))
+
+
+def test_overview_layout_in_browser():
+    """Synthetic DOM test: full-width topology, SWANS filtering, tile-only
+    visibility and WBOND/member chart focus and zoom. No router I/O."""
+    print('test_overview_layout_in_browser')
+    if _chrome() is None:
+        print('  SKIP: no Chrome/Edge installed for Overview browser checks')
+        return
+    out, err = _run_chrome(['--virtual-time-budget=3000', '--dump-dom',
+        'file://' + os.path.join(_HERE, 'ui', 'overview_layout_checks.html')])
+    lines = [l for l in out.split('\n') if l.startswith(('PASS: ', 'FAIL: '))]
+    for line in lines:
+        check(line.startswith('PASS'), line[6:])
+    check(len(lines) >= 12 and 'DONE' in out and
+          not any(line.startswith('FAIL') for line in lines),
+          'Overview browser layout checks completed ({} checks)'.format(len(lines)))
+    check('Uncaught' not in err, 'Overview browser emitted no uncaught exceptions')
+
+
 class _UiService(object):
     """Real analytics over a seeded store; /api/wan from a fixed interface list."""
 
@@ -292,6 +359,14 @@ class _UiService(object):
 
     def section(self, name):
         return self._snap.get(name)
+
+    # The Overview (v1.0.0+) also loads topology + WBOND analytics. The stub
+    # has no cached raw devices, so build them from the fixed path list.
+    def query_topology(self):
+        return topology.build(self._snap, {}, {})
+
+    def query_wbond(self):
+        return wbond.build(self._snap, {}, {})
 
     def __getattr__(self, name):
         return getattr(self._svc, name)
@@ -380,6 +455,9 @@ def serve_for_manual_look():
 
 
 TESTS = [
+    test_responsive_navigation_in_browser,
+    test_overview_layout_in_browser,
+    test_overview_chart_host_attached,
     test_ui_static_serving_is_confined,
     test_ui_api_integration_and_gaps,
     test_ui_chart_logic_in_browser,

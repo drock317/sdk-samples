@@ -5,6 +5,22 @@ NCOS routers: WAN paths, SD-WAN interfaces, WAN bonding (WBOND), member
 interfaces, traffic steering, underlay connectivity, cellular state, and how
 these change over time.
 
+> **v1.0.17 release candidate:** Refreshes WBOND configured policy during every scheduled observation and targeted Overview refresh, without increasing other static configuration or Recording polling. Centers steering popovers alongside their triggers with viewport bounds. Adds carrier-policy transition and popup geometry regressions. Extracts the information popover into shared Analyzer UI and styling. Also excludes positively identified captive-only Ethernet transport bridges from Overview throughput while preserving raw inventory and counters. Local regression and live acceptance pending.
+>
+> **v1.0.16:** Removes redundant policy wording from attached WAN details, adds observed SD-WAN overlay and physical interface identifiers to independent WAN details, smooths the independent WAN connector with continuous curves, and reserves space for the Traffic selector caret. Preserves the v1.0.15 auto-refresh and chart hover behavior. Local regression and live validation pending.
+>
+> **v1.0.15:** SDK-standard refresh palette and aligned controls, side-aware throughput hover popup, consistent journal heading, curved glowing independent WAN connectors with membership details in the info popover, and responsive navigation and topology sizing. Regression and live visual validation pending.
+>
+> **v1.0.14:** Corrects scheduled browser refresh, displays the next refresh time, restores measured-only WAN Path Status, and distinguishes configured-but-missing bond selections from independent connected WANs. Configured weights remain separate from runtime weights. Older NCOS events retain their original timestamps in a consistent journal table. Local regression and device acceptance are pending.
+>
+> **v1.0.13:** Overview topology and WAN inventory, configured versus observed WBOND membership, throughput hover and transition markers, opt-in scheduled UI refresh, and configuration/member journal changes. Local regression and device acceptance are pending.
+>
+> **v1.0.2** adds the shared WAN identity layer (SIM
+> presence, internal/captive modem ownership, carrier and STA-compatible
+> friendly names used by every view). See
+> [`docs/analytics/wan-identity.md`](../../docs/analytics/wan-identity.md).
+> The status paragraph below describes the original backend build.
+>
 > **Status: BACKEND build (v0.5.0).** Targeted collectors, normalization,
 > logical Traffic Steering grouping, semantic fingerprints, a cached snapshot,
 > section JSON endpoints, and (new in 0.3.0) the **data-acquisition model**
@@ -112,7 +128,11 @@ not ready"}` until the first snapshot has been composed.
 - `GET /api/status`, `GET /api/health` — app + storage + collector health,
   effective web port, latest `system_summary`
 - `GET /api/snapshot` — full cached normalized snapshot (all sections)
-- `GET /api/wan` — `paths`, `physical`, `overlays`, `underlay_map`, `config`,
+- `GET /api/analytics/wan_identity` (1.0.2) — the shared WAN identity
+  inventory (raw `wans[]`, displayable/empty-SIM split, retained identity
+  versions; `?version=N`). Contract: `docs/analytics/wan-identity.md`.
+- `GET /api/wan` — `paths` (raw inventory), `physical` (displayable: confirmed
+  empty SIM slots excluded), `overlays`, `underlay_map`, `config`,
   and (0.3.3) `interfaces`: the latest normalized per-interface counters
   (`rx/tx_bytes`, `rx/tx_packets`, `rx/tx_errors`, `rx/tx_drops`,
   `reset_suspected`, `metric_ts`, `collected_ts`, `timestamp_source`). Raw
@@ -186,7 +206,7 @@ only sleeps; the UI always shows the latest saved normalized state.
    | Group | Reads |
    |-------|-------|
    | `traffic_classes` | `config/identities/intent`, `config/sdwan_adv/traffic_class` |
-   | `steering` | `status/wan/steering` (one read, split locally), `config/identities/ip` |
+   | `steering` | `status/wan/steering/{rules,stats,events}` (three independent reads), `config/identities/ip` |
    | `bonding` | `status/wan/devices`, `status/sdwan_adv/wan_bonding` |
    | `wan_paths` | `status/wan/devices`, `primary_device`, `swans`, `qoe` |
    | `overview` | all runtime endpoints |
@@ -294,7 +314,7 @@ poll that are still inside NCOS's rolling window.
 `ds/us_curr_bw`, `*_last_bw_sample` and trend fields are neither persisted
 nor used as throughput; future bandwidth comes from interface counters.
 
-**Steering runtime** reuses the single `status/wan/steering` read. Observations
+**Steering runtime** reuses the three `status/wan/steering/{rules,stats,events}` reads. Observations
 store per-rule runtime only (preferred WAN, `steering_to`, flows, latest event
 reason); static definitions live in the versioned `steering_definitions`.
 Events are stored once, keyed with their exact epoch.
@@ -344,9 +364,11 @@ link/attach state, `gre_key`, `mtu`. Configured weight, runtime directional
 weight, and observed flow share stay separate; bandwidth units are not
 assumed.
 
-The four steering sub-trees are children of one `status/wan/steering` object,
-so a pass reads that parent **once** and splits it locally rather than
-issuing four sub-path reads.
+Since v1.0.5 a pass reads `status/wan/steering/rules`, `/stats` and `/events`
+as three independent reads (one failed child never fails the others). The
+parent `status/wan/steering` and `/intents` are **never** read: on NCOS 7.26.81
+(R2400 and R1900) every read of either raises a `SteeringEngine.wrap_intents_hook`
+exception in the router log. `steering_intents` is intentionally uncollected.
 
 Caching is **per collector**. Each read returns an explicit success/error
 result, so a failed endpoint retains its previous last-known-good value while
@@ -425,7 +447,7 @@ timeout/busy guard; a failing or busy collector is counted in
 |-------|--------|---------|
 | `wan` | `status/wan/devices` (state, counters, cellular/CA) + `status/wan/primary_device` | 5 s |
 | `wbond` | `status/sdwan_adv/wan_bonding` | 5 s |
-| `steering` | `status/wan/steering` (one read, split locally) | 10 s |
+| `steering` | `status/wan/steering/{rules,stats,events}` (three reads) | 10 s |
 | `qoe` | `status/sdwan_adv/qoe` | 10 s |
 | `swans` | `status/wan/swans` (unseen `(uid, epoch)` only) | 10 s |
 
@@ -775,9 +797,12 @@ the legacy object until a read completes successfully.
 ```
 { timestamp,
   system_summary: { primary_device, wan_path_count, physical_count,
-                    overlay_count, bond_count, logical_rule_count },
-  wan:   { primary_device, paths[], physical[], overlays[],
-           underlay_map[], config{} },
+                    overlay_count, bond_count, logical_rule_count,
+                    wan_object_count, physical_raw_count, empty_sim_count,
+                    physical_connected_count, physical_inactive_count },
+  wan:   { primary_device, paths[] (raw, with identity fields),
+           physical[] (displayable), empty_sim_uids[], inventory{},
+           identity{}, overlays[], underlay_map[], config{} },
   swans: { paths[], history_summary, raw },
   traffic_classes: [],
   traffic_steering: { logical_rules[], compiled_rules[], events[],
@@ -803,6 +828,12 @@ not yet proven, so nothing is fabricated or discarded.
 - **`info.iface`** (e.g. `gres-hub0_wan`) — Linux interface.
 - **`object_class`** — `physical` | `sdwan` | `wbond` | `unknown`. WBOND is a
   separate forwarding object and is **never** flattened into its members.
+- **`display_name`** — presentation only (v1.0.2: one shared, STA-compatible
+  resolver). Never a join key. Classification (`classification`,
+  `sim_presence`, `modem_owner`, `operational_state`, ...) comes from
+  `analyzer/wan_identity.py`; no other module classifies, filters or names a
+  WAN. Rules, API contracts, privacy handling and validation status:
+  `docs/analytics/wan-identity.md`.
 
 ### Priority domains (kept separate)
 
@@ -885,7 +916,10 @@ for every runtime section, including persisted history and Recording) and
 `stage_a_tests.py` (bonding fingerprint and flow-total regressions) and
 `foundation_tests.py` (steering definitions/changes, application matching,
 configured bonding, component RF, QoE validity, persistence, new APIs; fixtures
-in `foundation_fixtures.py`, synthetic and sanitized). The suite has been run on CPython 3.8.20 (the cppython
+in `foundation_fixtures.py`, synthetic and sanitized) and (v1.0.2)
+`wan_identity_tests.py` (shared WAN identity: SIM presence, modem ownership,
+naming, raw vs displayable inventory, relationships, history continuity,
+privacy; fixtures in `wan_identity_fixtures.py`). The suite has been run on CPython 3.8.20 (the cppython
 version) as well as the workstation interpreter.
 
 `tests/fixtures.py` models the validated R1900 scenario (physical Ethernet +
@@ -1036,3 +1070,143 @@ counter delta/rate library (v0.5.0, library only).
 - Device validation catalog (captive-modem model naming) for friendly names.
 - The production UI and the template design system (`static/`), pending the
   approved design artboards.
+
+## Recent Changes & Events journal (v1.0.11 validation build)
+
+The Overview journal now reads `GET /api/analytics/journal?hours=24&limit=30`.
+Allowed `hours`: 1, 6 or 24; `limit`: 1–30. This is a bounded,
+**read-only** history view. It does not trigger NCOS collection and does not
+change or reset the device's existing telemetry cadence.
+
+Sources are labelled rather than presented as identical event types:
+
+- **NCOS**: deduplicated `steering_events[]` from persisted observations
+  **and the latest already-collected snapshot cache**. The timestamp is
+  the native NCOS event epoch, not the time the analyzer later collected
+  the event cache. Repeated polls do not generate duplicate entries.
+  When the newest cached NCOS event is outside the selected 1/6/24-hour
+  window, the UI may display it separately as **older historical context**.
+  It is never included in the selected-window entries or assigned a newer time.
+- **Observed**: connectivity transitions of physical WANs, SD-WAN overlays,
+  and WBOND interfaces, plus changes to WBOND member attachment status, when
+  two successful readings disagree. First sightings, missing/unknown reads and
+  ordinary bandwidth/flow-gauge fluctuations do not create events.
+- **Observed definition**: differences between retained
+  `steering_rule_defs` versions, using the existing
+  `/api/analytics/steering/changes` foundation. These record observed
+  effective-rule changes, *not* proof of an administrator edit.
+
+The journal sorts by event/detection timestamp (most recent first), retains
+a bounded set of entries, and reports the scan window, caps, and incomplete
+coverage. History scans use the existing 1,500-observation/8-MiB engineering
+limits; a busy 24-hour recording may exceed that limit and is explicitly
+marked partial rather than claiming complete coverage. It does not manufacture
+missing events or backfill old NCOS events into a newer timestamp.
+
+The Overview shows source, subject, summary and a details tooltip, with its
+own 1/6/24-hour selector (6-hour default). The journal loads independently
+of the current-state widgets so a historical scan cannot delay the main
+Overview rendering. The previous five-row latest-snapshot NCOS event
+cache display is no longer its data source. Absence of journal entries means
+no supported recorded changes were found in the scanned window, not that the
+router experienced no change of any kind.
+
+
+### v1.0.11 Overview validation
+
+- Independent layout columns: Steering Rules directly above **Interface Throughput**; WBOND Snapshot directly above journal.
+- Hover readout below graph; points stay visible. WBOND line has a distinct green color; WANs keep carrier colors.
+- Journal merges latest cached NCOS steering events and stored events by native time, displays older out-of-window events only as context, and records material (>=15 control-weight units) observed WBOND weight shifts without pretending they are NCOS events or traffic percentages.
+- Reports scanned observations and empty-history coverage. Collector cadence and NCOS configuration remain unchanged.
+- NCM requires a new package version for an upload. Version 1.0.11 replaces the deployed 1.0.10.
+
+### Next validation batch — journal containment and WBOND weight terminology
+
+- The 24-hour journal keeps event rows inside a bounded scrollable list
+  (maximum height 24rem). The explanatory note remains below the list.
+  This overrides the generic popover/table overflow behavior that previously
+  caused event rows to escape the journal card.
+- The WBOND Snapshot displays runtime member Baseline, Live Download and
+  Live Upload only. Configured policy selection criteria and their weights
+  remain available through the Baseline information control, not a repeated
+  table below the runtime members.
+- `config/sdwan_adv/wan_bonding[].members[].weight` is a configured
+  *selection criterion* weight. `status/wan/bonding` runtime
+  `members_list[].config_weight` is the baseline assigned to a particular
+  member, while `ds_weight` and `us_weight` are current runtime values.
+  These are separate fields at different stages of the control model.
+  Configuration influences runtime allocation, but the exact general
+  criterion-to-member distribution algorithm is not yet verified.
+  A single criterion can match several runtime members. Do not equate
+  configured criterion weights and runtime member baselines, even when
+  specific lab configurations display identical numbers.
+- A new NCM upload after installed v1.0.11 requires v1.0.12 or higher.
+
+### Browser-side Interface Throughput range selection (v1.0.12)
+
+The Overview's historical chart retains the interval data returned by its
+existing `api/analytics/interfaces` fetches. A mouse drag across the SVG plot
+selects any time range (minimum 30 seconds); selection is converted from
+plot-relative pixels to timestamps and redraws the X/Y axes using those
+already-loaded intervals. No new NCOS poll, history request, collector job,
+server-side calculation or retained storage record is created by zooming.
+
+The +/- controls zoom around the **center of the current view**, not the
+newest interval. Fit resets to the available recorded history. Changing the
+history window (1h / 6h / 24h / 7d) resets the selected region and performs
+the existing bounded history fetch. Small incidental drags are treated as
+point inspection; touch pointer drags are reserved for native page scrolling.
+The existing interface focus and RX/TX inspector remain available.
+
+### Interface Throughput direction selector and compact timeline (v1.0.12)
+
+- The Overview chart header provides **Download (RX)** and **Upload (TX)**
+  options. The selected direction controls the line plots, Y-axis scaling,
+  nearest-line hover targeting, inspected values, and validity/no-data
+  messaging. The direction defaults to Download.
+- Both directions are already present in every historical counter interval
+  returned by the existing interface analytics endpoint. Changing direction
+  calls the SVG redraw only, **not** an HTTP request or NCOS collection.
+  The selected zoom window and focused interface are preserved.
+- Beneath the SVG, one compact date/time range shows the currently visible
+  X-axis start and end. While inspecting a point, the *same line* temporarily
+  shows the interface, interval and selected direction's measured rate;
+  when the pointer leaves, the visible range is restored. The separate
+  empty hover-instruction panel and duplicated `Recorded:` /
+  `Displayed axis:` explanatory labels are removed.
+- The existing non-additive accounting and counter-validity rules are
+  unchanged: a null/invalid RX or TX interval is not plotted as zero.
+
+### WBOND journal weight changes — readable interface details
+
+A `bond_weight_adjustment` event summarizes its direction and number of
+affected members instead of only the largest numeric change. Its tooltip
+lists each changed runtime member by the current topology's physical WAN
+display name (falling back to the original member UID if unresolved),
+the download/upload direction, and the precise previous and current
+control-weight values with their signed difference. The observation
+start/end are presented separately. The raw `changed_members` JSON is
+not displayed.
+
+The journal continues to record **one event per bond per qualifying
+observation**, even if multiple member weights change together. Values
+are NCOS control weights, not shares of traffic or bandwidth. The values
+come from observations and do not establish *why* NCOS changed them or
+the exact time of a change between collections.
+
+
+### Shared information popover standard
+
+All new Analyzer views should use `SdwanUi.makePopover(title, rows, note)`
+and `SdwanUi.attachPopover(trigger, popup, hover, options)` rather than
+implementing local tooltip geometry. Rows are label/value pairs rendered as
+text. The default placement centers beside the trigger, preferring the right
+when space permits, then the left; narrow layouts fall back above/below with
+viewport bounds. Pass `{placement: 'vertical'}` only when side placement is
+inappropriate. Use the existing `ov-iconbtn` and `ov-popover-wrap` classes
+(shared compatibility names, styled in analyzer.css). Use a descriptive
+accessible trigger label. Popovers support click, optional hover, Escape,
+outside click, scrolling within the popup, and viewport-aware positioning.
+After replacing a view's DOM, call `SdwanUi.prunePopovers()` to remove
+portals with detached triggers. Chart data-point hover overlays remain a
+separate visualization interaction. Branding token verification is deferred.

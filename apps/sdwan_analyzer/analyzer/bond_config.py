@@ -12,9 +12,11 @@ Confirmed:
     config/wan/rules2[]._id_;
   * the profile criterion form `type|is|none%config_name|is|<name>` matches
     rules2[].trigger_name;
-  * `type|is|ethernet` is a verified criterion form.
+  * `type|is|ethernet` is a verified criterion form;
+  * a known `carrid|roughly contains|...%type|is|mdm%service_type|is|...`
+    form is supported when both the carrier and service type are reported.
 Not verified (kept raw / unresolved, never guessed):
-  * any other criterion expression;
+  * other criterion expressions and unsupported carrier identifiers;
   * a universal configured-bond _id_ -> runtime bond interface mapping;
   * how a criterion weight becomes runtime config_weight / ds_weight /
     us_weight (a 100-weight cellular criterion produced three runtime values
@@ -93,6 +95,11 @@ def parse_criterion(trigger_string):
           and clauses[1]['field'] == 'config_name'
           and clauses[1]['op'] == 'is' and clauses[1]['value']):
         form, profile = 'profile', clauses[1]['value']
+    elif (len(clauses) == 3 and
+          [(c['field'], c['op']) for c in clauses] ==
+          [('carrid', 'roughly contains'), ('type', 'is'), ('service_type', 'is')]
+          and clauses[1]['value'] == 'mdm' and all(c['value'] for c in clauses)):
+        form = 'carrier'
     return {'form': form, 'clauses': clauses, 'profile_name': profile,
             'type_value': tvalue}
 
@@ -210,6 +217,39 @@ def resolve(bonds, rules2, wbond_view, raw_devices):
         cid = normalize._s((info or {}).get('config_id')) or None
         return puid, cid
 
+    def carrier_match(c, dev):
+        info = dev.get('info') or {}
+        diag = dev.get('diagnostics') or {}
+        clauses = parse_criterion(c['trigger_string'])['clauses']
+        aliases = {'att': 'att', 'at&t': 'att', 'at t': 'att',
+                   't-mobile': 'tmo', 'tmobile': 'tmo', 'tmo': 'tmo',
+                   'verizon': 'verizon', 'vzw': 'verizon'}
+        def carrier_id(value):
+            raw = normalize._s(value).strip().lower()
+            if not raw or raw == 'not reported':
+                return None
+            if raw in aliases:
+                return aliases[raw]
+            # NCOS "roughly contains" values can include a longer
+            # carrier description. Only use known unambiguous tokens.
+            for label in ('verizon', 't-mobile', 'tmobile', 'at&t'):
+                if label in raw:
+                    return aliases[label]
+            return None
+        actual = carrier_id(info.get('carrier_id') or
+                            diag.get('HOMECARRID') or diag.get('CARRID'))
+        wanted = carrier_id(clauses[0]['value'])
+        if actual is None or wanted is None:
+            return None
+        if actual != wanted:
+            return False
+        service = normalize._s(info.get('service_type') or
+                               diag.get('SERVICE_TYPE')).strip().lower()
+        expected_service = clauses[2]['value'].strip().lower()
+        if not service or service == 'not reported':
+            return None
+        return service == expected_service
+
     out = []
     for b in bonds:
         crit_views = []
@@ -227,11 +267,44 @@ def resolve(bonds, rules2, wbond_view, raw_devices):
             else:
                 cv['resolution'] = 'rules2_trigger_string'
             cv['rules2_ids'] = cands
+            expected = []
+            uncertain = not isinstance(raw_devices, dict)
+            for uid, dev in devices.items():
+                if not isinstance(dev, dict):
+                    continue
+                info = dev.get('info') or {}
+                status = dev.get('status') or {}
+                diag = dev.get('diagnostics') or {}
+                if info.get('type') in ('sdwan', 'wbond'):
+                    continue
+                if info.get('type') == 'mdm' and (
+                        diag.get('NOSIM') == 'TRUE' or diag.get('PIN_STATUS') == 'NOSIM'
+                        or status.get('isActiveSib') is False):
+                    continue
+                if c['form'] == 'carrier':
+                    match = carrier_match(c, dev) if info.get('type') == 'mdm' else False
+                elif c['form'] == 'type':
+                    match = info.get('type') == c['type_value'] or info.get('config_id') in cands
+                elif c['form'] == 'profile':
+                    match = info.get('config_id') in cands if cands else None
+                else:
+                    match = None
+                if match is None:
+                    uncertain = True
+                if match:
+                    expected.append({'physical_uid': uid,
+                                     'connection_state': status.get('connection_state'),
+                                     'administratively_disabled': (dev.get('config') or {}).get('disabled')})
+            cv['expected_members'] = expected
+            cv['expected_resolution'] = ('matched' if expected else
+                'unresolved' if uncertain or c['form'] == 'other' else 'no_matching_wan')
+            if c['form'] == 'carrier':
+                cv['resolution'] = 'carrier_service_type'
             members = []
             for rb in runtime:
                 for m in rb.get('members') or []:
                     puid, cid = member_cfg_id(m)
-                    if cid and cid in cands:
+                    if (cid and cid in cands) or any(e['physical_uid'] == puid for e in expected):
                         members.append({
                             'runtime_bond_iface': rb.get('iface'),
                             'tunnel_iface': m.get('tunnel_iface'),
@@ -248,21 +321,17 @@ def resolve(bonds, rules2, wbond_view, raw_devices):
     for v in out:
         b = v['bond']
         mr = v.pop('matched_runtime')
-        if cfg_n == 1 and rt_n == 1 and mr:
+        if cfg_n == 1 and rt_n == 1:
             rb = runtime[0]
             total = len(rb.get('members') or [])
             covered = len(mr.get(rb.get('iface'), ()))
             assoc = {'state': 'candidate',
                      'runtime_bond_iface': rb.get('iface'),
-                     'basis': 'single_configured_bond_single_runtime_bond'
-                              '_with_criteria_match',
+                     'basis': 'single_configured_bond_single_runtime_bond',
                      'runtime_members': total,
                      'runtime_members_matched': covered,
                      'coverage': ('full' if total and covered == total
                                   else 'partial')}
-        elif cfg_n == 1 and rt_n == 1:
-            assoc = {'state': 'unverified', 'runtime_bond_iface': None,
-                     'basis': 'no_criterion_matched_a_runtime_member'}
         else:
             assoc = {'state': 'unverified', 'runtime_bond_iface': None,
                      'basis': ('no_runtime_bond' if rt_n == 0 else
