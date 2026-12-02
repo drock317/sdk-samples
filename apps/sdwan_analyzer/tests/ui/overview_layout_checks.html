@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Overview layout contract</title><link rel="stylesheet" href="../../static/css/overview.css"></head>
+<html><head><meta charset="utf-8"><title>Overview layout contract</title><link rel="stylesheet" href="../../static/css/analyzer.css"><link rel="stylesheet" href="../../static/css/overview.css"></head>
 <body><div id="fixture"></div><pre id="out">RUNNING</pre>
 <script src="../../static/js/analyzer/api.js"></script>
 <script src="../../static/js/analyzer/format.js"></script>
@@ -332,6 +332,19 @@
             api.getJson=originalGet;window.setTimeout=originalSet;
             window.clearTimeout=originalClear;instance.reload=oldReload;
         }
+        // Shared component works outside Overview, with no page-specific class.
+        var sharedTrigger=window.SdwanUi.h('button',{class:'ov-iconbtn',text:'i'});
+        sharedTrigger.style.cssText='position:fixed;left:30px;top:45vh;width:24px;height:24px';
+        var sharedPop=window.SdwanUi.makePopover('Shared detail',[['State','Connected']]);
+        document.body.appendChild(sharedTrigger);document.body.appendChild(sharedPop);
+        window.SdwanUi.attachPopover(sharedTrigger,sharedPop,false);
+        sharedTrigger.click();
+        var sr=sharedTrigger.getBoundingClientRect(), sp=sharedPop.getBoundingClientRect();
+        check(!sharedPop.hidden && sharedTrigger.getAttribute('aria-controls')===sharedPop.id &&
+            sp.left>=sr.right && Math.abs((sp.top+sp.height/2)-(sr.top+sr.height/2))<2,
+            'shared popover centers beside an ordinary trigger outside Overview');
+        sharedTrigger.remove();window.SdwanUi.prunePopovers();
+        check(!sharedPop.isConnected,'shared portal cleanup removes detached triggers');
         // Exercise actual portal placement for a tall steering popover
         // anchored in the middle of the viewport, with room on its right.
         var anchor=document.createElement('button');
