@@ -491,3 +491,8 @@
 .ov-toolbar-right .ov-refresh-pill {border-radius:999px;padding:.55rem 1rem;border:1px solid var(--ov-blue);background:var(--ov-blue);color:white;}
 .ov-next-refresh {font-size:.72rem;color:var(--ov-muted);white-space:nowrap;}
 .ov-next-refresh[hidden] {display:none;}
+
+.ov-config-weight-heading {display:block;border-top:1px solid var(--ov-border);padding-top:.6rem;margin-top:.6rem;font-size:.8rem;}
+.ov-member-missing {border:1px dashed var(--eds-orange,#b47a0f);}
+.ov-outside-wans {display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:.6rem 0;padding:.6rem;border:1px solid var(--ov-border);border-radius:.6rem;font-size:.8rem;}
+.ov-outside-wan {display:flex;flex-direction:column;gap:.2rem;padding:.35rem .6rem;border-left:2px solid var(--ov-muted);}
