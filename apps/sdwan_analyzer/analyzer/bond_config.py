@@ -12,9 +12,11 @@ Confirmed:
     config/wan/rules2[]._id_;
   * the profile criterion form `type|is|none%config_name|is|<name>` matches
     rules2[].trigger_name;
-  * `type|is|ethernet` is a verified criterion form.
+  * `type|is|ethernet` is a verified criterion form;
+  * a known `carrid|roughly contains|...%type|is|mdm%service_type|is|...`
+    form is supported when both the carrier and service type are reported.
 Not verified (kept raw / unresolved, never guessed):
-  * any other criterion expression;
+  * other criterion expressions and unsupported carrier identifiers;
   * a universal configured-bond _id_ -> runtime bond interface mapping;
   * how a criterion weight becomes runtime config_weight / ds_weight /
     us_weight (a 100-weight cellular criterion produced three runtime values
