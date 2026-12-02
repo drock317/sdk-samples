@@ -1147,3 +1147,22 @@ history window (1h / 6h / 24h / 7d) resets the selected region and performs
 the existing bounded history fetch. Small incidental drags are treated as
 point inspection; touch pointer drags are reserved for native page scrolling.
 The existing interface focus and RX/TX inspector remain available.
+
+### Interface Throughput direction selector and compact timeline (v1.0.12)
+
+- The Overview chart header provides **Download (RX)** and **Upload (TX)**
+  options. The selected direction controls the line plots, Y-axis scaling,
+  nearest-line hover targeting, inspected values, and validity/no-data
+  messaging. The direction defaults to Download.
+- Both directions are already present in every historical counter interval
+  returned by the existing interface analytics endpoint. Changing direction
+  calls the SVG redraw only, **not** an HTTP request or NCOS collection.
+  The selected zoom window and focused interface are preserved.
+- Beneath the SVG, one compact date/time range shows the currently visible
+  X-axis start and end. While inspecting a point, the *same line* temporarily
+  shows the interface, interval and selected direction's measured rate;
+  when the pointer leaves, the visible range is restored. The separate
+  empty hover-instruction panel and duplicated `Recorded:` /
+  `Displayed axis:` explanatory labels are removed.
+- The existing non-additive accounting and counter-validity rules are
+  unchanged: a null/invalid RX or TX interval is not plotted as zero.
