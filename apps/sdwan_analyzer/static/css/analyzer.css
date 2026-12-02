@@ -107,11 +107,11 @@
     .sa-segment { min-width: 2.75rem; padding: 0.625rem 0.75rem; }
 }
 
-/* SD-WAN shell navigation at phone/tablet widths.
+/* SD-WAN shell navigation at narrow desktop/tablet/phone widths.
  * The shared template's <=768px rule expands .sidebar to 100%, which
  * overrides its collapsed width and makes the navigation cover the page.
  * Keep a stable icon rail; opening the menu overlays it without reflow. */
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
     .app-main { display:flex; flex-direction:row; min-width:0; }
     .app-main > .sidebar {
         position:fixed;
@@ -142,4 +142,13 @@
         height:calc(100dvh - 73px);
         overflow-y:auto;
     }
+}
+
+/* Keep the content in the available viewport rather than adding a fixed
+ * sidebar margin to an independently sized flex item. */
+.app-main > .content-area {min-width:0;box-sizing:border-box;width:auto;flex:1 1 0%;overflow-x:hidden;}
+.app-main > .content-area > .content-panel {min-width:0;max-width:1600px;}
+@media (max-width:1024px) {
+    .app-main > .sidebar.sidebar-collapsed {width:68px;}
+    .app-main > .content-area,.app-main > .sidebar.sidebar-collapsed + .content-area {margin-left:68px;width:auto;flex:1 1 0%;}
 }
