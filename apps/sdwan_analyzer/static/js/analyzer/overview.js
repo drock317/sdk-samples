@@ -69,15 +69,23 @@
         var width = Math.min(350, window.innerWidth - margin * 2);
         popup.style.width = width + 'px';
         popup.style.maxWidth = width + 'px';
-        var desiredLeft = btn.classList.contains('ov-rule-info') ? anchor.right + gap : anchor.right - width;
-        if (desiredLeft + width > window.innerWidth - margin) { desiredLeft = anchor.left - width - gap; }
-        popup.style.left = Math.max(margin, Math.min(desiredLeft,
-            window.innerWidth - width - margin)) + 'px';
         var height = popup.getBoundingClientRect().height;
-        var below = anchor.bottom + gap;
-        var above = anchor.top - height - gap;
-        popup.style.top = (below + height <= window.innerHeight - margin || above < margin ?
-            Math.max(margin, Math.min(below, window.innerHeight - height - margin)) : above) + 'px';
+        var left, top;
+        if (btn.classList.contains('ov-rule-info') &&
+            (anchor.right + gap + width <= window.innerWidth-margin ||
+             anchor.left-gap-width >= margin)) {
+            left = anchor.right+gap+width <= window.innerWidth-margin ?
+                anchor.right+gap : anchor.left-gap-width;
+            top = anchor.top+anchor.height/2-height/2;
+        } else {
+            left = anchor.left+anchor.width/2-width/2;
+            var below=anchor.bottom+gap, above=anchor.top-height-gap;
+            top = below+height <= window.innerHeight-margin ? below :
+                above >= margin ? above :
+                anchor.top+anchor.height/2-height/2;
+        }
+        popup.style.left=Math.max(margin,Math.min(left,window.innerWidth-width-margin))+'px';
+        popup.style.top=Math.max(margin,Math.min(top,window.innerHeight-height-margin))+'px';
     }
     function attachPopover(btn, popup, hover) {
         popup._ovTrigger = btn;
