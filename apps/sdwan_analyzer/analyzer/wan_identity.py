@@ -129,7 +129,8 @@ PUBLIC_FIELDS = (
     'failure_reason', 'sim_presence', 'sim_type', 'sim_slot', 'carrier',
     'carrier_name', 'carrier_source', 'modem_owner', 'modem_model',
     'host_model', 'inventory_visible', 'underlay_uid', 'underlay_state',
-    'underlay_available', 'classification_evidence',
+    'underlay_available', 'classification_evidence', 'transport_role',
+    'overview_throughput_eligible',
 )
 
 # Fields that define a WAN's durable identity (versioned for history). The
@@ -770,6 +771,26 @@ def build_inventory(raw_devices, host_model=None, catalog=None):
             continue
         by_uid[uid] = _identify(uid, device, ctx)
         order.append(uid)
+    # Classify transport-only bridges from positive NCOS port-role evidence.
+    for uid in order:
+        rec = by_uid[uid]
+        rec['transport_role'] = None
+        rec['overview_throughput_eligible'] = is_displayable_physical(rec)
+        if rec.get('kind') != KIND_ETHERNET:
+            continue
+        device = devices[uid]
+        info, status = _dict(device.get('info')), _dict(device.get('status'))
+        names = _dict(info.get('port_name'))
+        ports = [p.strip() for p in _s(info.get('port')).split(',') if p.strip()]
+        captive_only = bool(ports) and all(
+            re.fullmatch(r'captive modem(?:\s+\d+)?', _s(names.get(p)).lower())
+            for p in ports)
+        if (_s(info.get('link_type')).lower() == 'bridge' and captive_only
+                and _s(status.get('connection_state')).lower() == 'disconnected'
+                and status.get('ipinfo') == {} and status.get('ip6info') == {}):
+            rec['transport_role'] = 'captive_transport'
+            rec['overview_throughput_eligible'] = False
+            rec['classification_evidence'].append('captive_only_bridge_ports_no_wan_session')
     # Second pass: overlays borrow their physical underlay's identity.
     for uid in order:
         rec = by_uid[uid]
