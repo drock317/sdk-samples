@@ -314,14 +314,14 @@ def test_responsive_navigation_in_browser():
         print('  SKIP: no Chrome/Edge installed for responsive navigation checks')
         return
     page = 'file://' + os.path.join(_HERE, 'ui', 'responsive_nav_checks.html')
-    for width in (620, 1100):
+    for width in (620, 850, 1024, 1100, 1600):
         out, err = _run_chrome(['--window-size={},850'.format(width),
             '--virtual-time-budget=3000', '--dump-dom', page])
         lines = [l for l in out.split('\n')
                  if l.startswith(('PASS: ', 'FAIL: '))]
         for line in lines:
             check(line.startswith('PASS'), 'viewport {}: {}'.format(width, line[6:]))
-        check(len(lines) >= (6 if width == 620 else 2) and
+        check(len(lines) >= (6 if width <= 1024 else 3) and
               'DONE' in out and not any(line.startswith('FAIL') for line in lines),
               'responsive navigation checked at {}px ({} checks)'.format(
                   width, len(lines)))
