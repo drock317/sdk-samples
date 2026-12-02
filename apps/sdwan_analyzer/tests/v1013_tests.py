@@ -100,20 +100,34 @@ def test_bond_configuration_version_events():
     before = {'config_id': 'bond-1', 'name': 'Business Bond',
               'operating_mode': 'static', 'criteria': []}
     after = dict(before, operating_mode='dynamic')
-    sink.merge_bond_config_versions([
+    def observation(t, version, attribution='read'):
+        return {'collected_ts': t, 'config_versions': {
+            'wan_bonding_config': {'version': version,
+                                   'attribution': attribution}}}
+    sink.add(observation(ts, 1))
+    sink.add(observation(ts+60, 2))
+    sink.add(observation(ts+90, 2, 'latest_known'))
+    sink.add(observation(ts+120, 1))
+    versions = [
         {'version': 1, 'ts': ts, 'payload': {'bonds': [before]}},
-        {'version': 2, 'ts': ts+60, 'payload': {'bonds': [after]}}])
+        {'version': 2, 'ts': ts+60, 'payload': {'bonds': [after]}}]
+    sink.merge_bond_config_versions(versions)
     entries = sink.result({'truncated': False})['entries']
-    changes = [e for e in entries if e['kind'] == 'bond_config_change']
-    check(len(changes) == 1 and changes[0]['subject'] == 'Business Bond',
-          'retained WBOND policy versions yield one named change event')
+    changes = sorted((e for e in entries if e['kind'] == 'bond_config_change'),
+                     key=lambda e: e['timestamp'])
+    check(len(changes) == 2 and all(e['subject'] == 'Business Bond'
+                                   for e in changes),
+          'versioned policy A-to-B-to-A records both observed changes')
     check(changes[0]['details']['previous_mode'] == 'static' and
-          changes[0]['details']['current_mode'] == 'dynamic',
-          'configuration journal preserves old and new mode values')
-    sink.merge_bond_config_versions([
-        {'version': 1, 'ts': ts, 'payload': {'bonds': [before]}}])
-    check(len(sink.result({'truncated': False})['entries']) == 1,
-          'first retained config version is not a fabricated change')
+          changes[0]['details']['current_mode'] == 'dynamic' and
+          changes[1]['details']['previous_mode'] == 'dynamic' and
+          changes[1]['details']['current_mode'] == 'static',
+          'configuration journal preserves mode changes in both directions')
+    initial = journal.Journal(ts-60, ts+300)
+    initial.add(observation(ts, 1))
+    initial.merge_bond_config_versions(versions)
+    check(not initial.result({'truncated': False})['entries'],
+          'initial config version is a baseline, not an invented change')
 
 
 TESTS = [test_configuration_membership_independent_of_runtime,
