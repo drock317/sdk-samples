@@ -149,7 +149,7 @@
 }
 
 .ov-topology-no-bond {grid-template-columns:minmax(8.5rem,1fr) minmax(12rem,2fr);}
-.ov-panel:has(.ov-popover) .ov-table-wrap {overflow:visible;}
+.ov-panel:has(.ov-popover) .ov-table-wrap:not(.ov-journal-list) {overflow:visible;}
 @media(max-width:650px){.ov-topology-no-bond {display:flex;}}
 
 /* Curved topology paths: actual card anchors, translucent halo, no arrows. */
