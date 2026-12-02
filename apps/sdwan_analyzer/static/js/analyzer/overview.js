@@ -1115,7 +1115,10 @@
                 add(ref.uid,bond.display_name || 'Bonded WAN','wbond','#168567');
             }
         }
-        phys.forEach(function(p){add(p.uid,p.display_name,'physical',colorOf(p));});
+        phys.forEach(function(p){
+            if ((p.identity||{}).overview_throughput_eligible===false) return;
+            add(p.uid,p.display_name,'physical',colorOf(p));
+        });
         return all;
     };
     Overview.prototype.loadChart = function () {
