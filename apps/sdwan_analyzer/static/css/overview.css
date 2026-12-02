@@ -478,3 +478,16 @@
 .ov-member-degraded {border-color:#d99b22!important;}
 .ov-chart-event {stroke:#dc4545;stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none;}
 .ov-chart-event-recovery {stroke:#168567;}
+
+/* Overview refresh controls: opt-in switch and scheduled browser refresh. */
+.ov-auto-group {display:flex;flex-direction:column;align-items:center;gap:.25rem;}
+.ov-toolbar-right .ov-auto-refresh {position:relative;display:inline-flex;align-items:center;gap:.5rem;border:1px solid var(--ov-border);border-radius:999px;padding:.55rem .8rem;background:var(--sa-surface);cursor:pointer;font-weight:600;}
+.ov-auto-refresh input {position:absolute;opacity:0;width:1px;height:1px;}
+.ov-switch-track {display:inline-block;width:2rem;height:1.1rem;border-radius:999px;background:#9298a1;position:relative;transition:background .15s;}
+.ov-switch-track::after {content:"";position:absolute;left:.15rem;top:.15rem;width:.8rem;height:.8rem;border-radius:50%;background:white;transition:transform .15s;}
+.ov-auto-refresh input:checked + .ov-switch-track {background:var(--ov-blue);}
+.ov-auto-refresh input:checked + .ov-switch-track::after {transform:translateX(.9rem);}
+.ov-auto-refresh:focus-within {outline:2px solid var(--ov-blue);outline-offset:2px;}
+.ov-toolbar-right .ov-refresh-pill {border-radius:999px;padding:.55rem 1rem;border:1px solid var(--ov-blue);background:var(--ov-blue);color:white;}
+.ov-next-refresh {font-size:.72rem;color:var(--ov-muted);white-space:nowrap;}
+.ov-next-refresh[hidden] {display:none;}
