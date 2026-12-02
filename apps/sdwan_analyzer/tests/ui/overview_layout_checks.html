@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Overview layout contract</title></head>
+<html><head><meta charset="utf-8"><title>Overview layout contract</title><link rel="stylesheet" href="../../static/css/overview.css"></head>
 <body><div id="fixture"></div><pre id="out">RUNNING</pre>
 <script src="../../static/js/analyzer/api.js"></script>
 <script src="../../static/js/analyzer/format.js"></script>
@@ -80,6 +80,23 @@
         check(instance.eventsHost.textContent.indexOf('Last NCOS event (outside selected window)')>=0 &&
             instance.eventsHost.textContent.indexOf('Older policy')>=0,
             'older cached event is visible as historical context, never in-window activity');
+        instance.journal={entries:Array.from({length:30},function(_,i){
+            return {timestamp:t-i*60,source:'NCOS',subject:'Journal entry '+i,
+                summary:'Lengthy steering event description to exercise wrapping inside its cell without spilling beyond the journal card.',
+                time_semantics:'ncos_event_time',details:{reason:'path changed'}};
+        }),coverage_partial:false,events_truncated:false,recorded_observations:31};
+        instance._renderEvents();
+        var journalList=instance.eventsHost.querySelector('.ov-journal-list'),
+            journalNote=instance.eventsHost.querySelector('.ov-journal > .ov-muted');
+        check(!!journalList && getComputedStyle(journalList).overflowY==='auto' &&
+            journalList.scrollHeight>journalList.clientHeight,
+            '24h journal keeps excess event rows in a vertically scrolling list');
+        check(!!journalNote && !!(journalList.compareDocumentPosition(journalNote) &
+            Node.DOCUMENT_POSITION_FOLLOWING),
+            'journal explanatory footer follows the scrolling event list');
+        check(journalList.getBoundingClientRect().bottom<=
+            instance.eventsHost.getBoundingClientRect().bottom+1,
+            'journal rows stay within the containing card');
         check(instance.topSection.querySelector('.ov-topology')!==null,
             'full-width topology exists in its own section');
         check(instance.topSection.querySelector('.ov-topology-status')!==null,
@@ -99,6 +116,14 @@
         check(instance.main.children[1].textContent.indexOf('WBOND Snapshot')>=0 &&
             instance.main.children[1].textContent.indexOf('Recent Changes & Events')>=0,
             'WBOND Snapshot is immediately above the independent event journal');
+        var bondCard=instance.main.children[1].querySelector('.ov-weight-dashboard'),
+            baselineInfo=bondCard.querySelector('.ov-weight-info');
+        check(!!baselineInfo &&
+            baselineInfo.getAttribute('aria-label').indexOf('baseline')>=0,
+            'WBOND baseline retains an optional criteria explanation');
+        check(!bondCard.querySelector('.ov-weight-criteria') &&
+            !bondCard.textContent.includes('Configured policy criteria'),
+            'WBOND card does not repeat configured policy weights beneath runtime member table');
         var choices=instance._chartInterfaces().map(function(x){return x.uid;});
         check(choices.join(',')==='wbond-wbond0_hub0,mdm-a,mdm-b',
             'WBOND throughput includes actual members without physical/overlay double counting');
