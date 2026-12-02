@@ -1460,7 +1460,7 @@ class WebAppTemplate {
             });
             if (text) { item.setAttribute('data-nav-label', text); }
         });
-        var narrow = window.matchMedia('(max-width: 768px)');
+        var narrow = window.matchMedia('(max-width: 1024px)');
         // Desktop preference survives narrow-screen mode. A mobile drawer
         // should never overwrite the user's desktop navigation preference.
         var desktopCollapsed = localStorage.getItem('sidebar-collapsed') === 'true';
