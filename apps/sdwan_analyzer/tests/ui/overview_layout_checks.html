@@ -180,6 +180,14 @@
         var choices=instance._chartInterfaces().map(function(x){return x.uid;});
         check(choices.join(',')==='wbond-wbond0_hub0,ethernet-wan,mdm-a,mdm-b',
             'WBOND throughput includes all physical WANs without overlay double counting');
+        var ethIdentity=physical[0].identity;
+        physical[0].identity={overview_throughput_eligible:false,transport_role:'captive_transport'};
+        check(instance._chartInterfaces().map(function(x){return x.uid;}).join(',')===
+            'wbond-wbond0_hub0,mdm-a,mdm-b',
+            'shared eligibility excludes captive transport from chart');
+        physical[0].identity=ethIdentity;
+        check(instance._chartInterfaces().some(function(x){return x.uid==='ethernet-wan';}),
+            'ordinary disconnected Ethernet retains historical chart eligibility');
         var tile=instance.stats.firstChild,details=tile.querySelector('details');
         details.open=true;
         var input=tile.querySelector('input[aria-label="Include AT&T SIM1 in the Physical WAN tile"]');
