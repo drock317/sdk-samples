@@ -4,7 +4,7 @@
 <title>Responsive navigation checks</title>
 <link rel="stylesheet" href="../../static/css/style.css">
 <link rel="stylesheet" href="../../static/css/analyzer.css">
-<style>.sidebar {transition:none !important;}</style>
+<style>.sidebar,.content-area {transition:none !important;}</style>
 </head><body>
 <div class="app-container">
 <header class="app-header"><div class="header-content"><h1>SD-WAN Analyzer</h1></div></header>
@@ -33,7 +33,7 @@ window.addEventListener('load', function(){
     var side=document.getElementById('app-sidebar'),
       main=document.querySelector('.content-area'),
       toggle=document.getElementById('sidebar-toggle'),
-      small=matchMedia('(max-width: 768px)').matches;
+      small=matchMedia('(max-width: 1024px)').matches;
     check(!!window.webAppTemplate,'real navigation controller initialized');
     var initial=side.getBoundingClientRect().width;
     if(small){
@@ -63,7 +63,11 @@ window.addEventListener('load', function(){
       toggle.click();
       check(side.classList.contains('sidebar-collapsed'),
         'desktop navigation still supports collapse');
+      check(Math.abs(main.getBoundingClientRect().left-68)<2,
+        'desktop collapse reserves exactly the icon rail width');
     }
+    check(main.getBoundingClientRect().right<=innerWidth+1 && main.scrollWidth<=main.clientWidth+1,
+      'content fits viewport without horizontal overflow');
   }catch(err){lines.push('FAIL: '+String(err&&err.stack||err));}
   document.getElementById('out').textContent=lines.join('\n')+'\nDONE';
 });
