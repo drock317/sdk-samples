@@ -281,6 +281,37 @@
             'integrated path table grows with five measured physical WANs');
         check(instance._chartInterfaces().length===7,
             'WBOND and six physical interfaces appear as separate chart choices');
+        // Exercise the real health response shape and timer scheduling.
+        var api=window.SdwanApi, originalGet=api.getJson,
+            originalSet=window.setTimeout, originalClear=window.clearTimeout;
+        var timerDelay=null, timerCallback=null, refreshCalls=0, oldReload=instance.reload;
+        try {
+            api.getJson=function(url){
+                check(url==='api/health','auto refresh uses cached health endpoint');
+                return {then:function(fn){
+                    fn({data:{collectors:{schedule_minutes:1,next_scheduled_ts:t+60}},serverTs:t});
+                    return {catch:function(){}};
+                }};
+            };
+            window.setTimeout=function(fn,ms){timerCallback=fn;timerDelay=ms;return 123;};
+            window.clearTimeout=function(){};
+            instance.reload=function(){refreshCalls++;};
+            instance.autoRefresh.checked=true;
+            instance._scheduleRefresh();
+            check(timerDelay===63000 && !instance.nextRefresh.hidden &&
+                instance.nextRefresh.textContent.includes('Next refresh:'),
+                'nested collector schedule arms refresh using router clock');
+            timerCallback();
+            check(refreshCalls===1,'scheduled timer refreshes browser');
+            instance.autoRefresh.checked=false;
+            instance._scheduleRefresh();
+            timerCallback();
+            check(instance.nextRefresh.hidden && refreshCalls===1,
+                'disabling auto refresh hides next time and invalidates timer');
+        } finally {
+            api.getJson=originalGet;window.setTimeout=originalSet;
+            window.clearTimeout=originalClear;instance.reload=oldReload;
+        }
         // R1900: configured carrier has no matching physical WAN; a connected
         // different carrier is independent of the bond, never a runtime member.
         topo.physical=[phys('ethernet-wan','Ethernet WAN',true),phys('mdm-b','T-Mobile SIM1',true)];
