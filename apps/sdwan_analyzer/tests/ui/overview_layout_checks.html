@@ -146,27 +146,52 @@
             instance.topSection.querySelectorAll('.ov-path-table tbody tr').length===2,
             'hiding a KPI entry never removes an active topology member or SWANS measurement');
         instance.chartFrom=t-3600;instance.chartTo=t;
-        function iv(start,end,rx){
-            return {start:start,end:end,rx:rx,tx:0,rxStatus:'ok',txStatus:'ok'};
+        function iv(start,end,rx,tx){
+            return {start:start,end:end,rx:rx,tx:tx,rxStatus:'ok',txStatus:'ok'};
         }
         instance.series=instance._chartInterfaces().map(function(choice,i){
             return {uid:choice.uid,label:choice.label,color:choice.color,
-                intervals:[iv(t-120,t-60,1000+i*300),iv(t-60,t,1400+i*300)]};
+                intervals:[iv(t-120,t-60,1000+i*300,220+i*150),
+                    iv(t-60,t,1400+i*300,400+i*150)]};
         });
         instance._drawChart(t-3600,t);
         check(instance.chartHost.querySelector('svg')!==null &&
             instance.chartLegend.querySelectorAll('button').length===3,
             'throughput plot and all three series controls attach to the DOM');
         var plot=instance.chartHost.querySelector('svg'),
-            readout=instance.chartHost.querySelector('.ov-chart-inspector');
+            readout=instance.chartHost.querySelector('.ov-chart-readout');
         check(!!readout && !!plot && !!(plot.compareDocumentPosition(readout) &
             Node.DOCUMENT_POSITION_FOLLOWING),
-            'hover details are in a dedicated readout below the plot, not over its last dots');
-        check(readout.textContent.indexOf('Hover a data point')>=0,
-            'chart inspection readout displays a clear idle instruction');
+            'compact range and hover details share one line below the plot');
+        check(!instance.chartHost.querySelector('.ov-chart-inspector') &&
+            !readout.textContent.includes('Recorded:') &&
+            !readout.textContent.includes('Displayed axis:') &&
+            !readout.textContent.includes('Hover a data point'),
+            'chart avoids redundant timestamps and permanent hover instruction box');
+        check(instance.chartDirectionSelect.value==='rx' &&
+            instance.chartHost.querySelector('svg').getAttribute('aria-label').includes('download RX'),
+            'Download is default for plotted throughput');
+        var fetchCount=0;
+        // Chart direction changes only call _drawChart, not loadChart.
+        var originalLoad=instance.loadChart;
+        instance.loadChart=function(){fetchCount++;};
+        instance.chartDirectionSelect.value='tx';
+        instance.chartDirectionSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.chartDirection==='tx' &&
+            instance.chartHost.querySelector('svg').getAttribute('aria-label').includes('upload TX') &&
+            fetchCount===0,
+            'Upload redraws existing TX measurements without a history refetch');
+        check(instance.chartHost.querySelectorAll('circle').length>0 &&
+            instance.chartHost.querySelector('.ov-chart-readout')!==null,
+            'Upload maintains plotted data points and compact date range');
+        instance.chartDirectionSelect.value='rx';
+        instance.chartDirectionSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        check(instance.chartDirection==='rx' && fetchCount===0,
+            'Switching back to Download uses the same fetched intervals');
+        instance.loadChart=originalLoad;
         instance.chartZoomIn.click();
-        check(instance.chartZoom===2 && instance.chartHost.textContent.indexOf('Displayed axis:')>=0,
-            'zoom-in redraws data-aware time axis and retains a coverage notice');
+        check(instance.chartZoom===2 && instance.chartHost.querySelector('.ov-chart-readout')!==null,
+            'zoom-in redraws time axes and retains the compact date-range line');
         var fit=instance.chartFit,view=instance.chartView;
         check(!!view && Math.abs((view.from+view.to)/2-(fit.from+fit.to)/2)<2,
             'plus/minus zoom is centered on current selection, not anchored to newest point');
