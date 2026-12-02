@@ -355,41 +355,21 @@
                 h('div', {}, [
                     h('strong', {text:txt(first.display_name, 'Bonded WAN')}),
                     h('span', {class:'ov-health ov-health-' + health.kind, text:health.text})])]);
-            // Only expose values actually reported by topology/WBOND runtime.
-            // The NCX network's user-defined NCM name has not been verified
-            // as available on this interface; do not infer or display one.
+            // Keep the topology Bond tooltip deliberately minimal.
+            // Health/status colors remain on the Bonded WAN node itself.
             var runtime = validArray((this.wbond || {}).bonds).filter(function (v) {
                 return v.iface === first.iface;
             })[0] || {};
             var obs = runtime.observed || first.observed || {};
             var rows = [['Bond interface', first.iface],
                 ['Link state', obs.link_state],
-                ['Bonding mode', obs.bonding_mode],
-                ['Reported members', obs.reported_member_count],
-                ['Listed members', obs.listed_member_count],
-                ['Resolved members', obs.resolved_member_count],
-                ['Download flows', obs.total_download_flows],
-                ['Upload flows', obs.total_upload_flows]];
-            if (health.kind === 'degraded' || health.kind === 'down') {
-                rows.push(['Health condition',health.reason]);
-                (health.affected || []).forEach(function (m) {
-                    var ref = m.physical || {}, p = validArray(topo.physical)
-                        .concat(validArray(topo.hidden_physical))
-                        .filter(function (x) {return x.uid === ref.uid;})[0];
-                    rows.push(['Affected member',p ? p.display_name :
-                        txt(m.reported_intf_name,'Unresolved interface')]);
-                });
-            }
-            if (rows.some(function (r) {return r[1] !== null &&
-                r[1] !== undefined && r[1] !== '';})) {
-                var wrap = h('span',{class:'ov-popover-wrap'});
-                var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
-                    'aria-label':'Reported Bonded WAN details'});
-                var pop = makePopover('Bonded WAN details',rows,
-                    'Router-reported runtime information. No NCM/NCX display name is inferred.');
-                wrap.appendChild(b);wrap.appendChild(pop);bondNode.appendChild(wrap);
-                attachPopover(b,pop);
-            }
+                ['Bonding mode', obs.bonding_mode]];
+            var wrap = h('span',{class:'ov-popover-wrap'});
+            var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
+                'aria-label':'Bonded WAN details'});
+            var pop = makePopover('Bonded WAN details',rows);
+            wrap.appendChild(b);wrap.appendChild(pop);bondNode.appendChild(wrap);
+            attachPopover(b,pop);
             flow.appendChild(bondNode);
         }
         var members = h('div', {class:'ov-member-list'});
