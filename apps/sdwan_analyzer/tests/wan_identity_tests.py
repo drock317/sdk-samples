@@ -881,7 +881,41 @@ def test_versions_in_sync():
               got, VERSION))
 
 
+def test_captive_transport_bridge():
+    print('test_captive_transport_bridge')
+    devices = F.r2400_devices()
+    eth = devices['ethernet-wan']
+    eth['info'].update(link_type='bridge', port='0,5',
+                       port_name={'0': 'Captive Modem 1', '5': 'Captive Modem 2'})
+    eth['status'].update(connection_state='disconnected', ipinfo={}, ip6info={})
+    for host in ('R2400', 'E400', 'Unknown controller'):
+        rec = _inv(devices, host)['by_uid']['ethernet-wan']
+        check(rec['transport_role'] == 'captive_transport' and
+              rec['overview_throughput_eligible'] is False and
+              rec['inventory_visible'],
+              'captive bridge excluded from chart only: ' + host)
+    paths = normalize.wan_paths(devices, None)
+    rec = _by(paths, 'uid', 'ethernet-wan')
+    check(rec['overview_throughput_eligible'] is False,
+          'normalized WAN exposes shared chart eligibility')
+    eth['status']['connection_state'] = 'connected'
+    check(_inv(devices)['by_uid']['ethernet-wan']['overview_throughput_eligible'],
+          'connected Ethernet remains eligible')
+    eth['status']['connection_state'] = 'disconnected'
+    eth['info']['port_name']['5'] = 'WAN'
+    check(_inv(devices)['by_uid']['ethernet-wan']['overview_throughput_eligible'],
+          'mixed-role bridge preserves independent WAN history')
+    eth['info']['port_name'] = {}
+    check(_inv(devices)['by_uid']['ethernet-wan']['overview_throughput_eligible'],
+          'missing role evidence does not suppress WAN')
+    eth['info']['port_name'] = {'0': 'Captive Modem 1', '5': 'Captive Modem 2'}
+    eth['status']['ipinfo'] = {'ip_address': '192.0.2.1'}
+    check(_inv(devices)['by_uid']['ethernet-wan']['overview_throughput_eligible'],
+          'independent IP evidence prevents suppression')
+
+
 TESTS = [
+    test_captive_transport_bridge,
     test_r2400_multi_module_inventory,
     test_explicit_empty_sim_indicators,
     test_populated_sim_standby_and_failed,
