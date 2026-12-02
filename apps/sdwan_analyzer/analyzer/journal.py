@@ -310,6 +310,49 @@ class Journal(object):
                 }, ('def', ev.get('from_version'), ev.get('to_version'),
                     kind, ev.get('rule_key'), idx))
 
+    def merge_bond_config_versions(self, versions):
+        """Journal observed configuration changes from retained version pairs.
+
+        A first retained version is a baseline, not evidence of a change.
+        Version timestamps are detection times, not the time of user action.
+        """
+        ordered = sorted((v for v in (versions or [])
+                          if isinstance(v, dict) and _valid_ts(v.get('ts'))),
+                         key=lambda v: (v['ts'], v.get('version') or 0))
+        for previous, current in zip(ordered, ordered[1:]):
+            old_bonds = ((previous.get('payload') or {}).get('bonds') or [])
+            new_bonds = ((current.get('payload') or {}).get('bonds') or [])
+            old_map = {b.get('config_id'): b for b in old_bonds
+                       if isinstance(b, dict) and b.get('config_id')}
+            new_map = {b.get('config_id'): b for b in new_bonds
+                       if isinstance(b, dict) and b.get('config_id')}
+            for bond_id in sorted(set(old_map) | set(new_map)):
+                before = old_map.get(bond_id)
+                after = new_map.get(bond_id)
+                if before == after:
+                    continue
+                change = ('added' if before is None else
+                          'removed' if after is None else 'changed')
+                name = (after or before).get('name') or bond_id
+                self._add({
+                    'timestamp': current['ts'], 'kind': 'bond_config_change',
+                    'source': 'Observed configuration',
+                    'subject': _value(name),
+                    'summary': 'WBOND configuration ' + change,
+                    'time_semantics': 'between_observations',
+                    'details': {
+                        'bond_config_id': bond_id,
+                        'change': change,
+                        'previous_mode': before.get('operating_mode') if before else None,
+                        'current_mode': after.get('operating_mode') if after else None,
+                        'previous_criteria': before.get('criteria') if before else None,
+                        'current_criteria': after.get('criteria') if after else None,
+                        'previous_observed_ts': previous['ts'],
+                        'detected_ts': current['ts'],
+                        'from_version': previous.get('version'),
+                        'to_version': current.get('version')}
+                }, ('bond_cfg', bond_id, current.get('version')))
+
     def result(self, scan, limit=MAX_RESPONSE_EVENTS):
         # Most recent first. Same-timestamp items retain original source order.
         items = sorted(self._events, key=lambda e: e['timestamp'], reverse=True)
