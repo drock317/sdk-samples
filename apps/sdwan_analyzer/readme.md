@@ -5,7 +5,9 @@ NCOS routers: WAN paths, SD-WAN interfaces, WAN bonding (WBOND), member
 interfaces, traffic steering, underlay connectivity, cellular state, and how
 these change over time.
 
-> **v1.0.14 release candidate:** Corrects scheduled browser refresh, displays the next refresh time, restores measured-only WAN Path Status, and distinguishes configured-but-missing bond selections from independent connected WANs. Configured weights remain separate from runtime weights. Older NCOS events retain their original timestamps in a consistent journal table. Local regression and device acceptance are pending.
+> **v1.0.15 release candidate:** SDK-standard refresh palette and aligned controls, side-aware throughput hover popup, consistent journal heading, curved glowing independent WAN connectors with membership details in the info popover, and responsive navigation and topology sizing. Regression and live visual validation pending.
+>
+> **v1.0.14:** Corrects scheduled browser refresh, displays the next refresh time, restores measured-only WAN Path Status, and distinguishes configured-but-missing bond selections from independent connected WANs. Configured weights remain separate from runtime weights. Older NCOS events retain their original timestamps in a consistent journal table. Local regression and device acceptance are pending.
 >
 > **v1.0.13:** Overview topology and WAN inventory, configured versus observed WBOND membership, throughput hover and transition markers, opt-in scheduled UI refresh, and configuration/member journal changes. Local regression and device acceptance are pending.
 >
