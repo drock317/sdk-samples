@@ -1131,3 +1131,19 @@ router experienced no change of any kind.
   configured criterion weights and runtime member baselines, even when
   specific lab configurations display identical numbers.
 - A new NCM upload after installed v1.0.11 requires v1.0.12 or higher.
+
+### Browser-side Interface Throughput range selection (v1.0.12)
+
+The Overview's historical chart retains the interval data returned by its
+existing `api/analytics/interfaces` fetches. A mouse drag across the SVG plot
+selects any time range (minimum 30 seconds); selection is converted from
+plot-relative pixels to timestamps and redraws the X/Y axes using those
+already-loaded intervals. No new NCOS poll, history request, collector job,
+server-side calculation or retained storage record is created by zooming.
+
+The +/- controls zoom around the **center of the current view**, not the
+newest interval. Fit resets to the available recorded history. Changing the
+history window (1h / 6h / 24h / 7d) resets the selected region and performs
+the existing bounded history fetch. Small incidental drags are treated as
+point inspection; touch pointer drags are reserved for native page scrolling.
+The existing interface focus and RX/TX inspector remain available.
