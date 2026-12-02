@@ -167,6 +167,32 @@
         instance.chartZoomIn.click();
         check(instance.chartZoom===2 && instance.chartHost.textContent.indexOf('Displayed axis:')>=0,
             'zoom-in redraws data-aware time axis and retains a coverage notice');
+        var fit=instance.chartFit,view=instance.chartView;
+        check(!!view && Math.abs((view.from+view.to)/2-(fit.from+fit.to)/2)<2,
+            'plus/minus zoom is centered on current selection, not anchored to newest point');
+        instance.chartZoomReset.click();
+        check(instance.chartView===null,'Fit restores the full recorded range');
+        // Exercise browser-side drag selection using coordinates on the
+        // actual SVG hit region. No API requests occur during this redraw.
+        var svg=instance.chartHost.querySelector('svg'),
+            hit=svg.querySelector('.ov-chart-hit'),
+            box=svg.getBoundingClientRect(),left=box.left+box.width*.34,
+            right=box.left+box.width*.67,y=box.top+box.height*.4;
+        hit.dispatchEvent(new PointerEvent('pointerdown',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:left,clientY:y,bubbles:true}));
+        hit.dispatchEvent(new PointerEvent('pointermove',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:right,clientY:y,bubbles:true}));
+        hit.dispatchEvent(new PointerEvent('pointerup',{
+            pointerId:7,pointerType:'mouse',button:0,clientX:right,clientY:y,bubbles:true}));
+        check(!!instance.chartView &&
+            instance.chartView.from>fit.from &&
+            instance.chartView.to<fit.to,
+            'dragging middle of chart zooms to that time interval, not newest data');
+        instance.chartZoomOut.click();
+        check(instance.chartView===null || instance.chartView.from<=fit.from+
+            (fit.to-fit.from)*.2,
+            'minus expands the selected interval toward its center');
+        instance.chartZoomReset.click();
         instance.chartLegend.querySelectorAll('button')[1].click();
         check(instance.activeUid==='mdm-a','clicking a member line focuses that real interface');
         // The layout must grow for newer devices with five active WAN members.
