@@ -90,6 +90,28 @@
         check(instance.eventsHost.querySelectorAll('.ov-journal-table tbody tr').length===1 &&
             instance.eventsHost.querySelector('button[aria-label="Journal entry details"]'),
             'journal preserves detailed event tooltips');
+        instance.journal={entries:[{
+            timestamp:t-5,kind:'bond_weight_adjustment',source:'Observed',
+            subject:'gres_wb0-hub0',summary:'WBOND upload weights changed (2 members)',
+            details:{previous_observed_ts:t-65,detected_ts:t-5,
+                changed_members:[
+                    {member_uid:'mdm-a',direction:'upload',previous:50,current:21},
+                    {member_uid:'ethernet-wan',direction:'upload',previous:50,current:76}
+                ]}
+        }]};
+        instance._renderEvents();
+        var weightPopup=instance.eventsHost.querySelector(
+            '.ov-popover[aria-label="WBOND member weight changes"]');
+        check(!!weightPopup && weightPopup.textContent.indexOf('AT&T SIM1 — Upload')>=0 &&
+            weightPopup.textContent.indexOf('Ethernet WAN — Upload')>=0,
+            'WBOND journal resolves member UIDs into readable interface names');
+        check(weightPopup.textContent.indexOf('50 → 21 (-29)')>=0 &&
+            weightPopup.textContent.indexOf('50 → 76 (+26)')>=0 &&
+            weightPopup.querySelectorAll('.ov-popover-row').length===4,
+            'weight journal shows all interface changes and observation times');
+        check(!weightPopup.textContent.includes('member_uid') &&
+            weightPopup.textContent.includes('not traffic percentages'),
+            'weight journal explains control weights without exposing raw JSON');
         instance.journal={entries:[],coverage_partial:false,events_truncated:false,
             last_ncos_event:{timestamp:t-90000,source:'NCOS',
                 subject:'Older policy',summary:'Policy registered',details:{}}};
