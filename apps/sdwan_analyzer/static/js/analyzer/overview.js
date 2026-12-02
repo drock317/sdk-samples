@@ -647,9 +647,35 @@
         var baselineMax = Math.max(0,...members.map(function (m) {
             return number((m.observed || {}).runtime_config_weight) || 0;
         }));
+        var baselineTitle=h('span',{class:'ov-weight-baseline-head'},[
+            h('span',{text:'Baseline'})
+        ]);
+        // A configuration criterion can match multiple runtime bond members.
+        // Explain the provenance on demand; never imply the criterion value
+        // is necessarily equal to any member's runtime config_weight.
+        var explanation=[['Baseline source','Runtime members_list[].config_weight'],
+            ['Configured policy source','config/sdwan_adv/wan_bonding members[].weight'],
+            ['Relationship','NCOS assigns runtime baselines using its configured bonding policy; the general allocation formula has not been verified.']];
+        if(config){
+            validArray(config.criteria).forEach(function(c){
+                var label=c.form==='profile'?c.profile_name:
+                    c.form==='type'?c.type_value:'Unresolved criterion';
+                explanation.push(['Policy criterion: '+txt(label,'Unknown'),fmt(c.weight)]);
+            });
+        }else{
+            explanation.push(['Configured criteria','Unavailable or association not verified']);
+        }
+        var info=h('span',{class:'ov-popover-wrap'});
+        var trigger=h('button',{class:'ov-iconbtn ov-weight-info',type:'button',text:'i',
+            'aria-label':'Explain baseline and configured policy weights'});
+        var pop=makePopover('How WBOND baseline works',explanation,
+            'Runtime weights are router-reported control values, not measured traffic percentages.');
+        info.appendChild(trigger);info.appendChild(pop);
+        baselineTitle.appendChild(info);
+        attachPopover(trigger,pop);
         var labelRow = h('div',{class:'ov-weight-column-head'},[
             h('span',{text:'Member'}),
-            h('span',{text:'Baseline'}),
+            baselineTitle,
             h('span',{text:'Live download'}),
             h('span',{text:'Live upload'})
         ]);
@@ -670,27 +696,8 @@
             });
             content.appendChild(member);
         });
-        if (config) {
-            var configured = h('div',{class:'ov-weight-criteria'},[
-                h('div',{class:'ov-weight-section-title',text:'Configured policy criteria'})
-            ]);
-            validArray(config.criteria).forEach(function (c) {
-                var label=c.form==='profile' ? c.profile_name :
-                    c.form==='type' ? c.type_value : 'Unresolved criterion';
-                configured.appendChild(h('div',{class:'ov-weight-criterion'},[
-                    h('span',{text:txt(label,'Unknown criterion')}),
-                    h('strong',{text:fmt(c.weight)})]));
-            });
-            if (!validArray(config.criteria).length) {
-                configured.appendChild(h('p',{class:'ov-muted',text:'No criteria reported.'}));
-            }
-            content.appendChild(configured);
-        } else {
-            content.appendChild(h('p',{class:'ov-muted',
-                text:'Configured criteria unavailable or not reliably associated with this runtime bond.'}));
-        }
         content.appendChild(h('p',{class:'ov-weight-foot',text:
-            'Weights are router-reported control values, not traffic percentages. Baseline is runtime config_weight; configured policy criteria are separate. Updated at each successful data collection.'}));
+            'Router-reported control weights, not traffic percentages. Baseline is the assigned runtime member weight; live values may change.'}));
         if (view.data_state === 'stale') {
             content.appendChild(h('p',{class:'ov-muted',text:'Runtime data stale — last successful observation shown.'}));
         }
