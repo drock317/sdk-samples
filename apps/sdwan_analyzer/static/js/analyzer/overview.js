@@ -811,6 +811,11 @@
             .then(function(response){
                 if(token!==self.journalToken)return;
                 self.journal=response.data;self._renderEvents();
+                // Journal is already persisted data: annotate the chart
+                // without collecting from NCOS or refetching rate history.
+                if(self.series && self.series.length && self.chartFrom && self.chartTo) {
+                    self._drawChart(self.chartFrom,self.chartTo);
+                }
             }).catch(function(err){
                 if(token!==self.journalToken)return;
                 self.journalError=A.describe(err);self._renderEvents();
@@ -1159,6 +1164,24 @@
             node('text',{x:x(t), y:H-13, 'text-anchor':'middle', fill:'var(--text-primary)', 'font-size':15},
                  F.timeTickLabel(t,ticks.step,plotTo-plotFrom));
         });
+        // Observed disconnect/reconnect markers use only available journal
+        // evidence, never infer outages from gaps in the rate series.
+        var transitions=validArray((this.journal || {}).entries).filter(function(e){
+            return e.kind==='wan_state' && number(e.timestamp)!==null &&
+                e.timestamp>=plotFrom && e.timestamp<=plotTo &&
+                (!self.activeUid || e.subject===self.activeUid) &&
+                series.some(function(s){return s.uid===e.subject;});
+        }).slice(0,12);
+        transitions.forEach(function(e){
+            var down=String((e.details || {}).current || '').toLowerCase()==='disconnected';
+            var line=node('line',{x1:x(e.timestamp),x2:x(e.timestamp),
+                y1:T,y2:H-B,'stroke-width':1.5,'stroke-dasharray':'5,4',
+                stroke:down?'#d92332':'#168567',opacity:0.85});
+            var title=document.createElementNS('http://www.w3.org/2000/svg','title');
+            title.textContent=F.dateTime(e.timestamp)+' · '+e.subject+' · '+e.summary+
+                ' (observed between collection samples)';
+            line.appendChild(title);
+        });
         series.forEach(function (s, i) {
             var color=s.color || COLORS[i % COLORS.length],
                 focused=!self.activeUid || s.uid===self.activeUid;
@@ -1188,6 +1211,11 @@
             self.chartLegend.appendChild(button);
         });
         this.chartHost.appendChild(svg);
+        if(transitions.length) {
+            this.chartHost.appendChild(h('p',{class:'ov-muted',text:
+                transitions.length+' observed WAN disconnect/reconnect marker(s) in this view. '+
+                'Changes occurred between observations; marker times indicate detection, not exact outage time.'}));
+        }
         // One compact, shared line displays the exact visible date/time
         // range. On hover it temporarily shows measured interval details.
         // No empty instructional box or duplicate recorded/displayed labels.
