@@ -123,7 +123,117 @@
         return h('p', {class: 'sa-notice sa-notice-' + kind, role: 'note', text: text});
     }
 
+    function makePopover(title, rows, note) {
+        var content = h('div', {class: 'ov-popover', role: 'region', 'aria-label': title, hidden: true},
+            [h('strong', {class: 'ov-popover-title', text: title})]);
+        rows.forEach(function (r) {
+            if (r[1] !== null && r[1] !== undefined && r[1] !== '') {
+                content.appendChild(h('div', {class: 'ov-popover-row'}, [
+                    h('span', {text: r[0]}), h('code', {text: String(r[1])})]));
+            }
+        });
+        if (note) { content.appendChild(h('p', {class: 'ov-muted', text: note})); }
+        return content;
+    }
+    // Portals escape per-card stacking contexts; anchor position is viewport-relative.
+    function closePopovers(except) {
+        document.querySelectorAll('.ov-popover:not([hidden])').forEach(function (p) {
+            if (p === except) { return; }
+            p.hidden = true;
+            if (p._ovTrigger) { p._ovTrigger.setAttribute('aria-expanded', 'false'); }
+        });
+    }
+    function positionPopover(btn, popup) {
+        var anchor = btn.getBoundingClientRect(), margin = 10, gap = 8;
+        var width = Math.min(350, window.innerWidth - margin * 2);
+        popup.style.width = width + 'px';
+        popup.style.maxWidth = width + 'px';
+        var height = popup.getBoundingClientRect().height;
+        var left, top;
+        if (popup._saPlacement !== 'vertical' &&
+            (anchor.right + gap + width <= window.innerWidth-margin ||
+             anchor.left-gap-width >= margin)) {
+            left = anchor.right+gap+width <= window.innerWidth-margin ?
+                anchor.right+gap : anchor.left-gap-width;
+            top = anchor.top+anchor.height/2-height/2;
+        } else {
+            left = anchor.left+anchor.width/2-width/2;
+            var below=anchor.bottom+gap, above=anchor.top-height-gap;
+            top = below+height <= window.innerHeight-margin ? below :
+                above >= margin ? above :
+                anchor.top+anchor.height/2-height/2;
+        }
+        popup.style.left=Math.max(margin,Math.min(left,window.innerWidth-width-margin))+'px';
+        popup.style.top=Math.max(margin,Math.min(top,window.innerHeight-height-margin))+'px';
+    }
+    function attachPopover(btn, popup, hover, options) {
+        popup._ovTrigger = btn;
+        popup._saPlacement = (options || {}).placement || 'auto';
+        popup.id = popup.id || nextId('sa-info');
+        btn.setAttribute('aria-controls', popup.id);
+        btn.setAttribute('aria-expanded', 'false');
+        function toggle(opening) {
+            if (opening) {
+                closePopovers(popup);
+                if (!popup.classList.contains('ov-portal')) {
+                    popup.classList.add('ov-portal');
+                    document.body.appendChild(popup);
+                }
+            }
+            popup.hidden = !opening;
+            btn.setAttribute('aria-expanded', String(opening));
+            if (opening) { positionPopover(btn, popup); }
+        }
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            toggle(popup.hidden);
+        });
+        btn.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { toggle(false); btn.focus(); }
+        });
+        if (hover) {
+            var hideTimer = null;
+            function cancelHide() { if (hideTimer !== null) { clearTimeout(hideTimer); hideTimer = null; } }
+            function soonHide() { cancelHide(); hideTimer = setTimeout(function () { toggle(false); }, 160); }
+            btn.addEventListener('mouseenter', function () { cancelHide(); toggle(true); });
+            btn.addEventListener('mouseleave', soonHide);
+            popup.addEventListener('mouseenter', cancelHide);
+            popup.addEventListener('mouseleave', soonHide);
+        }
+        btn._ovPosition = function () { if (!popup.hidden) { positionPopover(btn, popup); } };
+    }
+    document.addEventListener('click', function (e) {
+        document.querySelectorAll('.ov-popover:not([hidden])').forEach(function (p) {
+            if (!p.contains(e.target) && p._ovTrigger !== e.target &&
+                !(p._ovTrigger && p._ovTrigger.contains(e.target))) { closePopovers(); }
+        });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.ov-popover:not([hidden])').forEach(function (p) {
+                if (p._ovTrigger) { p._ovTrigger.focus(); }
+            });
+            closePopovers();
+        }
+    });
+    window.addEventListener('resize', function () {
+        document.querySelectorAll('.ov-popover:not([hidden])').forEach(function (p) {
+            if (p._ovTrigger && p._ovTrigger.isConnected) { positionPopover(p._ovTrigger, p); }
+            else { p.hidden = true; }
+        });
+    });
+    window.addEventListener('scroll', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.ov-popover')) return;
+        closePopovers();
+    }, true);
+    function prunePopovers() {
+        document.querySelectorAll('.ov-popover.ov-portal').forEach(function(p) {
+            if (!p._ovTrigger || !p._ovTrigger.isConnected) p.remove();
+        });
+    }
+
     root.SdwanUi = {h: h, clear: clear, panel: panel, selectField: selectField,
                     segmented: segmented, statePanel: statePanel, button: button,
-                    notice: notice};
+                    notice: notice, makePopover: makePopover, attachPopover: attachPopover,
+                    closePopovers: closePopovers, prunePopovers: prunePopovers};
 }(window));
