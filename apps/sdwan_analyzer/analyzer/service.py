@@ -366,10 +366,10 @@ class AnalyzerService(object):
             self._plan_next_due(self._clock())
             return None
         now = self._clock()
-        keys = collectors.RUNTIME_KEYS
+        keys = collectors.RUNTIME_KEYS + ('wan_bonding_cfg',)
         if (self._last_config_ts is None
                 or now - self._last_config_ts >= CONFIG_RECONCILE_S):
-            keys = keys + collectors.CONFIG_KEYS
+            keys = keys + tuple(k for k in collectors.CONFIG_KEYS if k not in keys)
         obs = self.collect('scheduled', keys=keys)
         self._plan_next_due(self._clock())
         return obs
