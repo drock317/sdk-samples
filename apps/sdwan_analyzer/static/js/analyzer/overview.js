@@ -528,10 +528,11 @@
             // Prefer the overlay's reported UID when available; never synthesize a name.
             var sdwanTunnel = overlay ? (overlay.uid || overlay.iface) : null;
             if (sdwanTunnel === m.tunnel_iface) { sdwanTunnel = null; }
-            var rows = first ? [['Expected from policy',m._missing ? 'Yes — '+state : m._expected ? 'Yes — no runtime member' : (policy ? 'See configured criteria' : 'Unverified')],['Bond tunnel',m.tunnel_iface],
-                ['SD-WAN tunnel',sdwanTunnel],
-                ['Physical interface',m.reported_intf_name]] :
+            var rows = m._missing ? [['Connection state',state]] : first ?
+                [['Bond tunnel',m.tunnel_iface],['SD-WAN tunnel',sdwanTunnel],
+                 ['Physical interface',m.reported_intf_name || (path && path.uid)]] :
                 [['Physical interface',m.uid]];
+            if(m._expected)rows.unshift(['Bond membership',state]);
             var wrap = h('span', {class:'ov-popover-wrap'});
             var btn = h('button', {type:'button',class:'ov-iconbtn', text:'i','aria-label':'Details for '+name});
             var pop = makePopover(name, rows);
@@ -555,8 +556,14 @@
                     var name=p.display_name||p.uid;
                     var wrap=h('span',{class:'ov-popover-wrap'});
                     var btn=h('button',{class:'ov-iconbtn',type:'button',text:'i','aria-label':'Details for '+name});
+                    var associated=validArray(topo.overlays).filter(function(o){
+                        return (o.underlay||{}).state==='resolved' && o.underlay.uid===p.uid;
+                    });
+                    var tunnelIds=associated.map(function(o){return o.uid||o.iface;}).filter(Boolean);
                     var pop=makePopover(name,[['Connection state','Connected'],
-                        ['Bond membership',policy?'Outside configured bond':'Not observed in bond']]);
+                        ['Bond membership',policy?'Outside configured bond':'Not observed in bond'],
+                        ['SD-WAN tunnel',tunnelIds.length?tunnelIds.join(', '):'Not reported'],
+                        ['Physical interface',p.uid]]);
                     wrap.appendChild(btn);wrap.appendChild(pop);attachPopover(btn,pop,true);
                     members.appendChild(h('div',{class:'ov-node ov-member ov-member-outside'},[
                         h('span',{class:'ov-topology-glyph','aria-hidden':'true'},[
@@ -631,17 +638,24 @@
                     // through the clear gutter below (or beside) the bond.
                     var d;
                     if(small){
-                        var side=w-4;
-                        d='M'+a.x+','+a.y+' C'+a.x+','+(a.y+8)+' '+side+','+a.y+' '+side+','+(a.y+12)+
-                            ' L'+side+','+(b.y-12)+' Q'+side+','+b.y+' '+b.x+','+b.y;
+                        // Enter the independent card from its right edge so
+                        // the bypass never crosses the other WAN cards.
+                        b=coords(card,'right');
+                        var side=w-4, startY=a.y+10;
+                        d='M'+a.x+','+a.y+' C'+(a.x+(side-a.x)*.65)+','+a.y+' '+side+','+a.y+' '+side+','+startY+
+                            ' C'+side+','+(startY+(b.y-startY)*.35)+' '+side+','+(b.y-12)+' '+side+','+(b.y-8)+
+                            ' Q'+side+','+b.y+' '+b.x+','+b.y;
                     }else{
-                        var left=a.x+Math.max(8,(bond.getBoundingClientRect().left-bb.left-a.x)/2);
-                        var right=b.x-Math.max(8,(b.x-(bond.getBoundingClientRect().right-bb.left))/2);
-                        var y=edge.y+12;
-                        d='M'+a.x+','+a.y+' C'+left+','+a.y+' '+left+','+a.y+' '+left+','+(a.y+8)+
-                            ' L'+left+','+(y-8)+' Q'+left+','+y+' '+(left+8)+','+y+
-                            ' L'+(right-8)+','+y+' Q'+right+','+y+' '+right+','+(y+(b.y>=y?8:-8))+
-                            ' L'+right+','+(b.y+(b.y>=y?-8:8))+' Q'+right+','+b.y+' '+(right+8)+','+b.y+' L'+b.x+','+b.y;
+                        var br=bond.getBoundingClientRect();
+                        var start=br.left-bb.left-5, end=br.right-bb.left+5;
+                        var y=Math.max(edge.y+10,b.y);
+                        // Continuous cubic swoops in the side gutters with
+                        // horizontal tangents under the bond and at the card.
+                        var dx1=Math.max(1,start-a.x), dx2=Math.max(1,b.x-end);
+                        d='M'+a.x+','+a.y+
+                            ' C'+(a.x+dx1*.55)+','+a.y+' '+(start-dx1*.55)+','+y+' '+start+','+y+
+                            ' C'+(start+(end-start)/3)+','+y+' '+(end-(end-start)/3)+','+y+' '+end+','+y+
+                            ' C'+(end+dx2*.55)+','+y+' '+(b.x-dx2*.55)+','+b.y+' '+b.x+','+b.y;
                     }
                     [['glow',8],['soft',4],['core',2]].forEach(function(spec){
                         var bypass=document.createElementNS(ns,'path');bypass.setAttribute('d',d);
