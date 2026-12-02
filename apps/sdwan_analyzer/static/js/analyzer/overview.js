@@ -372,12 +372,19 @@
                 h('span', {class:'ov-muted', text:txt(model.host_model, 'Router model unavailable')})])]);
         flow.appendChild(router);
         var first = bonds[0], bondNode = null;
+        var configured = validArray((this.wbondConfig || {}).configured);
+        var matchedConfig = configured.filter(function(c) {
+            return first && (c.association || {}).state === 'candidate' &&
+                (c.association || {}).runtime_bond_iface === first.iface;
+        });
+        var policy = matchedConfig.length === 1 ? matchedConfig[0] : null;
+        var configuredName = policy && policy.bond && policy.bond.name;
         if (first) {
             var health = bondHealth(first);
             bondNode = h('div', {class: 'ov-node ov-bond ov-bond-' + health.kind}, [
                 h('span', {class:'ov-topology-glyph', 'aria-hidden':'true'}, [h('i', {class:'fas fa-link'})]),
                 h('div', {}, [
-                    h('strong', {text:txt(first.display_name, 'Bonded WAN')}),
+                    h('strong', {text:txt(configuredName,txt(first.display_name, 'Bonded WAN'))}),
                     h('span', {class:'ov-health ov-health-' + health.kind, text:health.text})])]);
             // Keep the topology Bond tooltip deliberately minimal.
             // Health/status colors remain on the Bonded WAN node itself.
@@ -387,7 +394,16 @@
             var obs = runtime.observed || first.observed || {};
             var rows = [['Bond interface', first.iface],
                 ['Link state', obs.link_state],
-                ['Bonding mode', obs.bonding_mode]];
+                ['Bonding mode', obs.bonding_mode],
+                ['Configured bond name', configuredName],
+                ['Policy weight mode', policy ? policy.operating_mode : 'Unverified']];
+            if (policy) {
+                validArray(policy.criteria).forEach(function(c) {
+                    var identity = c.profile_name || c.type_value || c.trigger_string;
+                    rows.push(['Configured criterion: '+identity,
+                        number(c.weight) === null ? 'Not reported' : c.weight]);
+                });
+            }
             var wrap = h('span',{class:'ov-popover-wrap'});
             var b = h('button',{class:'ov-iconbtn',type:'button',text:'i',
                 'aria-label':'Bonded WAN details'});
@@ -399,7 +415,25 @@
         var members = h('div', {class:'ov-member-list'});
         // Active runtime members remain in topology regardless of KPI tile
         // visibility preferences. Keep degraded/down attachments visible too.
-        var visible = first ? validArray(first.members) : phys;
+        var visible = first ? validArray(first.members).slice() : phys.slice();
+        // Configured membership and current runtime attachment are separate.
+        if (first && policy) {
+            var runtimeUids = {};
+            visible.forEach(function(m) {
+                var uid=(m.physical || {}).uid;
+                if (uid)runtimeUids[uid]=true;
+            });
+            validArray(policy.criteria).forEach(function(c) {
+                validArray(c.expected_members).forEach(function(e) {
+                    if (!e.physical_uid || runtimeUids[e.physical_uid])return;
+                    runtimeUids[e.physical_uid]=true;
+                    visible.push({_expected:true,physical:{state:'resolved',uid:e.physical_uid},
+                        observed:{link_attach_state:'unavailable'},
+                        expected_state:e.connection_state,
+                        expected_disabled:e.administratively_disabled});
+                });
+            });
+        }
         function memberOrder(m) {
             var ref = first ? (m.physical || {}) : {uid:m.uid};
             var path = validArray(topo.physical).filter(function (p) {return p.uid === ref.uid;})[0];
@@ -418,14 +452,15 @@
             var observed = first ? m.observed || {} : path && path.observed || {};
             var attached = String(observed.link_attach_state || '').toLowerCase() === 'attached';
             var good = first ? attached : maybeStatus(observed) === 'connected';
-            var state = first ? txt(observed.link_attach_state,'Unknown') : pathState(path || m);
+            var state = m._expected ? 'Not attached to WBOND' :
+                first ? txt(observed.link_attach_state,'Unknown') : pathState(path || m);
             var overlay = m.overlay && m.overlay.state === 'resolved' ?
                 validArray(topo.overlays).filter(function (o) {return o.uid === m.overlay.uid;})[0] : null;
             // GRE bond member tunnel and sdwan-* overlay are different NCOS layers.
             // Prefer the overlay's reported UID when available; never synthesize a name.
             var sdwanTunnel = overlay ? (overlay.uid || overlay.iface) : null;
             if (sdwanTunnel === m.tunnel_iface) { sdwanTunnel = null; }
-            var rows = first ? [['Bond tunnel',m.tunnel_iface],
+            var rows = first ? [['Expected from policy',m._expected ? 'Yes — no runtime member' : (policy ? 'See configured criteria' : 'Unverified')],['Bond tunnel',m.tunnel_iface],
                 ['SD-WAN tunnel',sdwanTunnel],
                 ['Physical interface',m.reported_intf_name]] :
                 [['Physical interface',m.uid]];
@@ -438,7 +473,7 @@
                     [h('i', {class:'fas fa-'+ (path && path.kind === 'ethernet' ? 'ethernet' : 'signal')})]),
                 h('div', {class:'ov-member-info'}, [
                     h('span', {class:'ov-member-name', text:name}),
-                    h('span', {class:'ov-health ov-health-'+(good?'active':'unknown'), text:state})]),
+                    h('span', {class:'ov-health ov-health-'+(good?'active':'down'), text:state})]),
                 wrap]));
         });
         flow.appendChild(members); container.appendChild(flow);
@@ -625,7 +660,7 @@
         }
         var mode = config ? config.operating_mode : null;
         var header = h('div',{class:'ov-weight-header'},[
-            h('span',{class:'ov-weight-subhead',text:'WAN Bond • '+members.length+' members'}),
+            h('span',{class:'ov-weight-subhead',text:(config && config.bond && config.bond.name || 'WAN Bond')+' • '+members.length+' runtime members'}),
             h('span',{class:'ov-weight-mode',text:mode === 'dynamic' ? 'Dynamic weights' :
                 mode === 'static' ? 'Static weights' : 'Mode unverified'})
         ]);
